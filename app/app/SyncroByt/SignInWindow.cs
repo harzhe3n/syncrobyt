@@ -28,7 +28,7 @@ sealed class SignInWindow : Window
     const string BaseUrl = "https://syncrobyt.com";
     const string LoginUrl = BaseUrl + "/api/auth/login";
     const string RegisterUrl = BaseUrl + "/api/auth/register";
-    const string RedeemUrl = BaseUrl + "/api/license/redeem";
+    const string ActivateUrl = BaseUrl + "/api/license/activate";
     const string LogoutUrl = BaseUrl + "/api/auth/logout";
     const string MeUrl = BaseUrl + "/api/auth/me";
     const string CheckoutTabUrl = BaseUrl + "/#checkout";
@@ -50,6 +50,37 @@ sealed class SignInWindow : Window
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "SyncroByt",
         "device-id.txt");
+
+    static readonly string NoticePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SyncroByt",
+        "signout-notice.txt");
+
+    static void SaveSignOutNotice(string reason)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(reason)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(NoticePath)!);
+            File.WriteAllText(NoticePath, reason.Trim());
+        }
+        catch { }
+    }
+
+    static string ConsumeSignOutNotice()
+    {
+        try
+        {
+            if (!File.Exists(NoticePath)) return "";
+            var text = File.ReadAllText(NoticePath).Trim();
+            File.Delete(NoticePath);
+            return text;
+        }
+        catch
+        {
+            return "";
+        }
+    }
 
     static string GetDeviceId()
     {
@@ -173,62 +204,62 @@ sealed class SignInWindow : Window
             PhoneLabel = "Phone number (FIB)",
             EmailLabel = "Email",
             PasswordLabel = "Password",
-            CodeLabel = "Activation code (optional)",
+            CodeLabel = "Activation key (required)",
             PayLink = "Pay $3 via FIB on syncrobyt.com",
-            SubmitSignIn = "Sign in",
-            SubmitSignUp = "Create account",
+            SubmitSignIn = "Sign in & Activate",
+            SubmitSignUp = "Create account & Activate",
             ServerLabel = "Server: syncrobyt.com",
             ErrName = "Please enter your full name.",
             ErrPhone = "Please enter a valid Iraqi mobile number (e.g. 0750 123 4567).",
             ErrEmailPw = "Enter your email and password.",
             ErrPwLen = "Password must be at least 6 characters.",
-            ErrNeedLicense = "Account ready. Complete the $3 FIB payment in the browser tab and wait up to 24 hours for activation (or enter an activation code), then sign in.",
+            ErrNeedLicense = "Signed in. Enter your activation key above to unlock SyncroByt (after paying $3 via FIB, wait up to 24 hours for activation).",
             Dir = FlowDirection.LeftToRight,
         },
         [Lang.Ku] = new CopyPack
         {
             WindowTitle = "هەژمار · SyncroByt",
             Welcome = "بەخێربێیتەوە",
-            Subtitle = "SyncroByt پێویستی بە هەژمارێک هەیە کە مۆڵەتی چالاکی هەبێت.",
+            Subtitle = "SyncroByt پێویستی بە هەژمارێک و کلیلی چالاککردن هەیە.",
             SignInTab = "چوونەژوورەوە",
             SignUpTab = "دروستکردنی هەژمار",
             FullNameLabel = "ناوی تەواو",
             PhoneLabel = "ژمارەی مۆبایل (FIB)",
             EmailLabel = "ئیمەیڵ",
             PasswordLabel = "وشەی نهێنی",
-            CodeLabel = "کۆدی چالاککردن (ئارەزوومەندانە)",
+            CodeLabel = "کلیلی چالاککردن (پێویستە)",
             PayLink = "پارەدانی ٣$ بە FIB لە syncrobyt.com",
-            SubmitSignIn = "چوونەژوورەوە",
-            SubmitSignUp = "دروستکردنی هەژمار",
+            SubmitSignIn = "چوونەژوورەوە و چالاککردن",
+            SubmitSignUp = "دروستکردنی هەژمار و چالاککردن",
             ServerLabel = "ڕاژەکار: syncrobyt.com",
             ErrName = "تکایە ناوی تەواوت بنووسە.",
             ErrPhone = "تکایە ژمارەی مۆبایلی دروست بنووسە (نموونە: 0750 123 4567).",
             ErrEmailPw = "ئیمەیڵ و وشەی نهێنی بنووسە.",
             ErrPwLen = "وشەی نهێنی دەبێت لانیکەم ٦ پیت بێت.",
-            ErrNeedLicense = "هەژمارەکە ئامادەیە. لە ماڵپەڕەکە ٣$ بە FIB بنێرە و تا ٢٤ کاتژمێر چاوەڕێی چالاککردن بکە (یان کۆدی چالاککردن بنووسە)، پاشان بچۆ ژوورەوە.",
+            ErrNeedLicense = "چوویتە ژوورەوە. تکایە کلیلی چالاککردنەکەت لە سەرەوە بنووسە (دوای پارەدانی ٣$ بە FIB، تا ٢٤ کاتژمێر چاوەڕێی چالاککردن بکە).",
             Dir = FlowDirection.RightToLeft,
         },
         [Lang.Ar] = new CopyPack
         {
             WindowTitle = "الحساب · SyncroByt",
             Welcome = "مرحبًا بعودتك",
-            Subtitle = "يتطلب SyncroByt حسابًا يحتوي على ترخيص نشط.",
+            Subtitle = "يتطلب SyncroByt حسابًا ومفتاح تفعيل نشطًا.",
             SignInTab = "تسجيل الدخول",
             SignUpTab = "إنشاء حساب",
             FullNameLabel = "الاسم الكامل",
             PhoneLabel = "رقم الهاتف (FIB)",
             EmailLabel = "البريد الإلكتروني",
             PasswordLabel = "كلمة المرور",
-            CodeLabel = "رمز التفعيل (اختياري)",
+            CodeLabel = "مفتاح التفعيل (مطلوب)",
             PayLink = "ادفع 3$ عبر FIB على syncrobyt.com",
-            SubmitSignIn = "تسجيل الدخول",
-            SubmitSignUp = "إنشاء حساب",
+            SubmitSignIn = "تسجيل الدخول والتفعيل",
+            SubmitSignUp = "إنشاء حساب والتفعيل",
             ServerLabel = "الخادم: syncrobyt.com",
             ErrName = "يرجى إدخال اسمك الكامل.",
             ErrPhone = "يرجى إدخال رقم هاتف عراقي صحيح (مثال: 0750 123 4567).",
             ErrEmailPw = "أدخل البريد الإلكتروني وكلمة المرور.",
             ErrPwLen = "يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.",
-            ErrNeedLicense = "الحساب جاهز. أكمل دفع 3$ عبر FIB في المتصفح وانتظر حتى 24 ساعة للتفعيل (أو أدخل رمز التفعيل)، ثم سجّل الدخول.",
+            ErrNeedLicense = "تم تسجيل الدخول. أدخل مفتاح التفعيل أعلاه لفتح SyncroByt (بعد دفع 3$ عبر FIB انتظر حتى 24 ساعة للتفعيل).",
             Dir = FlowDirection.RightToLeft,
         },
     };
@@ -257,6 +288,8 @@ sealed class SignInWindow : Window
 
     bool _isSignUpMode;
     Lang _lang = Lang.En;
+    string? _signedInToken;
+    string? _signedInEmail;
 
     public static async Task<bool> TryRestoreSessionAsync()
     {
@@ -264,7 +297,8 @@ sealed class SignInWindow : Window
         {
             if (!File.Exists(SessionPath)) return false;
             var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
-            if (saved == null || string.IsNullOrWhiteSpace(saved.Token)) return false;
+            if (saved == null || string.IsNullOrWhiteSpace(saved.Token) || string.IsNullOrWhiteSpace(saved.LicenseKey))
+                return false;
 
             using var req = new HttpRequestMessage(HttpMethod.Get, MeUrl);
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.Token);
@@ -274,7 +308,7 @@ sealed class SignInWindow : Window
 
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            if (!res.IsSuccessStatusCode || !TryReadActiveLicenseKey(root, out var key))
+            if (!res.IsSuccessStatusCode || !TryReadActiveKey(root, out var key))
             {
                 if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -311,24 +345,34 @@ sealed class SignInWindow : Window
         {
             if (!File.Exists(SessionPath)) return false;
             var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
-            if (saved == null || string.IsNullOrWhiteSpace(saved.Token)) return false;
+            if (saved == null || string.IsNullOrWhiteSpace(saved.Token) || string.IsNullOrWhiteSpace(saved.LicenseKey))
+                return false;
 
             using var req = new HttpRequestMessage(HttpMethod.Get, MeUrl);
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.Token);
             req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
             using var res = await Client.SendAsync(req);
+            var body = await res.Content.ReadAsStringAsync();
             if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized)
             {
+                string reason = "You were signed out because this activation key was activated on another device.";
+                try
+                {
+                    using var errDoc = JsonDocument.Parse(body);
+                    reason = ReadError(errDoc.RootElement, reason);
+                }
+                catch { }
+                SaveSignOutNotice(reason);
                 IsAccountLicensed = false;
                 TryDeleteSession();
                 return false;
             }
             if (!res.IsSuccessStatusCode) return true;
 
-            var body = await res.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(body);
-            if (!TryReadActiveLicenseKey(doc.RootElement, out _))
+            if (!TryReadActiveKey(doc.RootElement, out _))
             {
+                SaveSignOutNotice("Your activation key is no longer active on this device.");
                 IsAccountLicensed = false;
                 TryDeleteSession();
                 return false;
@@ -614,9 +658,12 @@ sealed class SignInWindow : Window
 
         ApplyLanguage(Lang.En);
         SetMode(signUp: false);
-        if (!string.IsNullOrWhiteSpace(LastSignOutReason))
+        var notice = !string.IsNullOrWhiteSpace(LastSignOutReason)
+            ? LastSignOutReason
+            : ConsumeSignOutNotice();
+        if (!string.IsNullOrWhiteSpace(notice))
         {
-            SetStatus(LastSignOutReason, isError: true);
+            SetStatus(notice, isError: true);
             LastSignOutReason = null;
         }
         Loaded += (_, _) => _email.Focus();
@@ -828,90 +875,107 @@ sealed class SignInWindow : Window
         var phone = _phone.Text.Trim();
         var email = _email.Text.Trim();
         var password = _password.Password;
-        var activationCode = _activationCode.Text.Trim().ToUpperInvariant();
+        var activationKey = _activationCode.Text.Trim().ToUpperInvariant();
 
-        if (_isSignUpMode && fullName.Length < 2)
+        // If already signed in during this dialog session and just submitting the activation key:
+        bool reuseSignedInToken =
+            !_isSignUpMode &&
+            !string.IsNullOrWhiteSpace(_signedInToken) &&
+            string.Equals(_signedInEmail, email, StringComparison.OrdinalIgnoreCase) &&
+            password.Length == 0;
+
+        if (!reuseSignedInToken)
         {
-            SetStatus(c.ErrName, isError: true);
-            _fullName.Focus();
-            return;
-        }
-        if (_isSignUpMode && phone.Length < 10)
-        {
-            SetStatus(c.ErrPhone, isError: true);
-            _phone.Focus();
-            return;
-        }
-        if (email.Length == 0 || password.Length == 0)
-        {
-            SetStatus(c.ErrEmailPw, isError: true);
-            return;
-        }
-        if (_isSignUpMode && password.Length < 6)
-        {
-            SetStatus(c.ErrPwLen, isError: true);
-            _password.Focus();
-            return;
+            if (_isSignUpMode && fullName.Length < 2)
+            {
+                SetStatus(c.ErrName, isError: true);
+                _fullName.Focus();
+                return;
+            }
+            if (_isSignUpMode && phone.Length < 10)
+            {
+                SetStatus(c.ErrPhone, isError: true);
+                _phone.Focus();
+                return;
+            }
+            if (email.Length == 0 || password.Length == 0)
+            {
+                SetStatus(c.ErrEmailPw, isError: true);
+                return;
+            }
+            if (_isSignUpMode && password.Length < 6)
+            {
+                SetStatus(c.ErrPwLen, isError: true);
+                _password.Focus();
+                return;
+            }
         }
 
         SetStatus("", isError: true);
         _submit.IsEnabled = false;
         try
         {
-            var deviceId = GetDeviceId();
-            var deviceName = GetDeviceName();
-            var payload = _isSignUpMode
-                ? JsonSerializer.Serialize(new { fullName, email, phone, password, deviceId, deviceName })
-                : JsonSerializer.Serialize(new { email, password, deviceId, deviceName });
+            string token = _signedInToken ?? "";
+            bool accountHasServerLicense = false;
 
-            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-            using var response = await Client.PostAsync(_isSignUpMode ? RegisterUrl : LoginUrl, content);
-            var responseBody = await response.Content.ReadAsStringAsync();
-
-            using var document = JsonDocument.Parse(responseBody);
-            var root = document.RootElement;
-            var succeeded =
-                root.ValueKind == JsonValueKind.Object &&
-                root.TryGetProperty("ok", out var ok) &&
-                ok.ValueKind == JsonValueKind.True;
-
-            if (!response.IsSuccessStatusCode || !succeeded)
+            if (!reuseSignedInToken)
             {
-                SetStatus(ReadError(root, "Authentication failed. Check your details and try again."), isError: true);
+                var payload = _isSignUpMode
+                    ? JsonSerializer.Serialize(new { fullName, email, phone, password })
+                    : JsonSerializer.Serialize(new { email, password });
+
+                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var response = await Client.PostAsync(_isSignUpMode ? RegisterUrl : LoginUrl, content);
+                var responseBody = await response.Content.ReadAsStringAsync();
+
+                using var document = JsonDocument.Parse(responseBody);
+                var root = document.RootElement;
+                var succeeded =
+                    root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty("ok", out var ok) &&
+                    ok.ValueKind == JsonValueKind.True;
+
+                if (!response.IsSuccessStatusCode || !succeeded)
+                {
+                    SetStatus(ReadError(root, "Authentication failed. Check your details and try again."), isError: true);
+                    return;
+                }
+
+                token =
+                    root.TryGetProperty("token", out var tokenProp) &&
+                    tokenProp.ValueKind == JsonValueKind.String
+                        ? tokenProp.GetString() ?? ""
+                        : "";
+                accountHasServerLicense = TryReadActiveKey(root, out _);
+                _signedInToken = token;
+                _signedInEmail = email;
+            }
+
+            if (string.IsNullOrWhiteSpace(activationKey))
+            {
+                SetMode(signUp: false);
+                _email.Text = email;
+                _password.Clear();
+                SetStatus(c.ErrNeedLicense, isError: false);
+                _activationCode.Focus();
+                if (!accountHasServerLicense)
+                {
+                    OpenWebsite(CheckoutTabUrl);
+                }
                 return;
             }
 
-            var token =
-                root.TryGetProperty("token", out var tokenProp) &&
-                tokenProp.ValueKind == JsonValueKind.String
-                    ? tokenProp.GetString() ?? ""
-                    : "";
-
-            if (!TryReadActiveLicenseKey(root, out var licenseKey))
+            var activated = await ActivateKeyAsync(token, activationKey);
+            if (!activated.ok)
             {
-                if (activationCode.Length > 0 && token.Length > 0)
-                {
-                    var redeemed = await RedeemCodeAsync(token, activationCode);
-                    if (!redeemed.ok)
-                    {
-                        SetMode(signUp: false);
-                        _email.Text = email;
-                        SetStatus(redeemed.error, isError: true);
-                        return;
-                    }
-                    licenseKey = redeemed.licenseKey;
-                }
-                else
-                {
-                    SetMode(signUp: false);
-                    _email.Text = email;
-                    SetStatus(c.ErrNeedLicense, isError: false);
-                    OpenWebsite(CheckoutTabUrl);
-                    return;
-                }
+                SetMode(signUp: false);
+                _email.Text = email;
+                SetStatus(activated.error, isError: true);
+                _activationCode.Focus();
+                return;
             }
 
-            SaveSession(email, token, licenseKey);
+            SaveSession(email, activated.token, activated.activationKey);
             IsAccountLicensed = true;
             _password.Clear();
             DialogResult = true;
@@ -934,14 +998,21 @@ sealed class SignInWindow : Window
         }
     }
 
-    static async Task<(bool ok, string licenseKey, string error)> RedeemCodeAsync(string token, string code)
+    internal static async Task<(bool ok, string token, string activationKey, bool kickedPrevious, string error)> ActivateKeyAsync(
+        string authToken,
+        string activationKey)
     {
-        var payload = JsonSerializer.Serialize(new { code, deviceId = GetDeviceId(), deviceName = GetDeviceName() });
-        using var req = new HttpRequestMessage(HttpMethod.Post, RedeemUrl)
+        var payload = JsonSerializer.Serialize(new
+        {
+            activationKey = activationKey.Trim().ToUpperInvariant(),
+            deviceId = GetDeviceId(),
+            deviceName = GetDeviceName(),
+        });
+        using var req = new HttpRequestMessage(HttpMethod.Post, ActivateUrl)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json"),
         };
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authToken);
         req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
         req.Headers.TryAddWithoutValidation("X-Device-Name", GetDeviceName());
 
@@ -953,11 +1024,25 @@ sealed class SignInWindow : Window
         var ok = root.ValueKind == JsonValueKind.Object &&
                  root.TryGetProperty("ok", out var okProp) &&
                  okProp.ValueKind == JsonValueKind.True;
-        if (!res.IsSuccessStatusCode || !ok || !TryReadActiveLicenseKey(root, out var key))
+        var nextToken =
+            root.TryGetProperty("token", out var tokenProp) &&
+            tokenProp.ValueKind == JsonValueKind.String
+                ? tokenProp.GetString() ?? ""
+                : "";
+        var key =
+            root.TryGetProperty("activationKey", out var keyProp) &&
+            keyProp.ValueKind == JsonValueKind.String
+                ? keyProp.GetString() ?? ""
+                : "";
+        var kickedPrevious =
+            root.TryGetProperty("kickedPreviousDevice", out var kickedProp) &&
+            kickedProp.ValueKind == JsonValueKind.True;
+
+        if (!res.IsSuccessStatusCode || !ok || string.IsNullOrWhiteSpace(nextToken) || string.IsNullOrWhiteSpace(key))
         {
-            return (false, "", ReadError(root, "Could not redeem that activation code."));
+            return (false, "", "", false, ReadError(root, "Invalid activation key. Please check your key and try again."));
         }
-        return (true, key, "");
+        return (true, nextToken, key, kickedPrevious, "");
     }
 
     static string ReadError(JsonElement root, string fallback)
@@ -969,10 +1054,16 @@ sealed class SignInWindow : Window
             : fallback;
     }
 
-    static bool TryReadActiveLicenseKey(JsonElement root, out string licenseKey)
+    static bool TryReadActiveKey(JsonElement root, out string licenseKey)
     {
         licenseKey = "";
         if (root.ValueKind != JsonValueKind.Object) return false;
+        if (root.TryGetProperty("activeKey", out var activeProp) &&
+            activeProp.ValueKind == JsonValueKind.String)
+        {
+            licenseKey = activeProp.GetString() ?? "";
+            if (licenseKey.Length > 0) return true;
+        }
         if (!root.TryGetProperty("account", out var account) || account.ValueKind != JsonValueKind.Object) return false;
         if (!account.TryGetProperty("license", out var license) || license.ValueKind != JsonValueKind.Object) return false;
         if (!license.TryGetProperty("key", out var keyProp) || keyProp.ValueKind != JsonValueKind.String) return false;
@@ -980,7 +1071,27 @@ sealed class SignInWindow : Window
         return licenseKey.Length > 0;
     }
 
-    static void SaveSession(string email, string token, string licenseKey)
+    internal static (string email, string token, string licenseKey) ReadSavedSession()
+    {
+        try
+        {
+            if (!File.Exists(SessionPath)) return ("", "", "");
+            var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
+            return saved == null ? ("", "", "") : (saved.Email ?? "", saved.Token ?? "", saved.LicenseKey ?? "");
+        }
+        catch
+        {
+            return ("", "", "");
+        }
+    }
+
+    public static void ShowActivationSettingsDialog(Action onSignOut)
+    {
+        var win = new ActivationSettingsWindow(onSignOut);
+        win.ShowDialog();
+    }
+
+    internal static void SaveSession(string email, string token, string licenseKey)
     {
         try
         {
@@ -1001,5 +1112,195 @@ sealed class SignInWindow : Window
     static void TryDeleteSession()
     {
         try { if (File.Exists(SessionPath)) File.Delete(SessionPath); } catch { }
+    }
+}
+
+sealed class ActivationSettingsWindow : Window
+{
+    readonly TextBlock _emailVal = new();
+    readonly TextBlock _keyVal = new();
+    readonly TextBox _newKeyBox = new();
+    readonly TextBlock _status = new();
+    readonly Button _applyBtn = new();
+
+    public ActivationSettingsWindow(Action onSignOut)
+    {
+        Title = "Activation & Account · SyncroByt";
+        Width = 460;
+        Height = 420;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Foreground = Brushes.White;
+        FontFamily = new FontFamily("Segoe UI");
+        Background = new SolidColorBrush(Color.FromRgb(14, 13, 22));
+
+        var session = SignInWindow.ReadSavedSession();
+
+        var root = new StackPanel { Margin = new Thickness(24) };
+        root.Children.Add(new TextBlock
+        {
+            Text = "Activation & Account",
+            FontSize = 18,
+            FontWeight = FontWeights.Bold,
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+        root.Children.Add(new TextBlock
+        {
+            Text = "Only one device can use an activation key at a time. Applying a key here kicks out any other device using it.",
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(Color.FromRgb(176, 174, 196)),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 14),
+        });
+
+        var infoBorder = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 10, 14, 10),
+            Background = new SolidColorBrush(Color.FromArgb(145, 28, 26, 42)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 0, 14),
+        };
+        var infoStack = new StackPanel();
+        _emailVal.Text = $"Signed in: {(string.IsNullOrWhiteSpace(session.email) ? "—" : session.email)}";
+        _emailVal.FontSize = 12;
+        _emailVal.Foreground = Brushes.White;
+        _emailVal.Margin = new Thickness(0, 0, 0, 4);
+        infoStack.Children.Add(_emailVal);
+
+        infoStack.Children.Add(new TextBlock
+        {
+            Text = $"This device: {Environment.MachineName}",
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(Color.FromRgb(176, 174, 196)),
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+
+        _keyVal.Text = $"Active key: {(string.IsNullOrWhiteSpace(session.licenseKey) ? "Not applied" : session.licenseKey)}";
+        _keyVal.FontSize = 12;
+        _keyVal.FontFamily = new FontFamily("Consolas");
+        _keyVal.Foreground = new SolidColorBrush(Color.FromRgb(216, 180, 254));
+        infoStack.Children.Add(_keyVal);
+        infoBorder.Child = infoStack;
+        root.Children.Add(infoBorder);
+
+        root.Children.Add(new TextBlock
+        {
+            Text = "Apply / switch activation key",
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204)),
+            Margin = new Thickness(2, 0, 2, 5),
+        });
+
+        _newKeyBox.Height = 36;
+        _newKeyBox.Padding = new Thickness(10, 7, 10, 7);
+        _newKeyBox.Margin = new Thickness(0, 0, 0, 10);
+        _newKeyBox.FontFamily = new FontFamily("Consolas");
+        _newKeyBox.Foreground = Brushes.White;
+        _newKeyBox.CaretBrush = Brushes.White;
+        _newKeyBox.Background = new SolidColorBrush(Color.FromArgb(145, 34, 32, 48));
+        _newKeyBox.BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
+        _newKeyBox.BorderThickness = new Thickness(1);
+        _newKeyBox.VerticalContentAlignment = VerticalAlignment.Center;
+        _newKeyBox.Text = session.licenseKey;
+        root.Children.Add(_newKeyBox);
+
+        _status.FontSize = 11.5;
+        _status.TextWrapping = TextWrapping.Wrap;
+        _status.Margin = new Thickness(2, 0, 2, 10);
+        _status.Visibility = Visibility.Collapsed;
+        root.Children.Add(_status);
+
+        _applyBtn.Content = "Apply Activation Key";
+        _applyBtn.Height = 38;
+        _applyBtn.FontSize = 13;
+        _applyBtn.FontWeight = FontWeights.SemiBold;
+        _applyBtn.Foreground = Brushes.White;
+        _applyBtn.Background = new SolidColorBrush(Color.FromRgb(139, 92, 246));
+        _applyBtn.BorderThickness = new Thickness(0);
+        _applyBtn.Cursor = Cursors.Hand;
+        _applyBtn.Margin = new Thickness(0, 0, 0, 10);
+        _applyBtn.Click += async (_, _) => await ApplyKeyAsync();
+        root.Children.Add(_applyBtn);
+
+        var signOutBtn = new Button
+        {
+            Content = "Sign out this device",
+            Height = 34,
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(255, 160, 170)),
+            Background = new SolidColorBrush(Color.FromArgb(40, 244, 63, 94)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(80, 244, 63, 94)),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand,
+        };
+        signOutBtn.Click += (_, _) =>
+        {
+            Close();
+            onSignOut();
+        };
+        root.Children.Add(signOutBtn);
+
+        Content = root;
+    }
+
+    async Task ApplyKeyAsync()
+    {
+        var key = _newKeyBox.Text.Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            ShowStatus("Enter an activation key.", isError: true);
+            return;
+        }
+
+        var session = SignInWindow.ReadSavedSession();
+        if (string.IsNullOrWhiteSpace(session.token))
+        {
+            ShowStatus("Please sign in again before applying a key.", isError: true);
+            return;
+        }
+
+        _applyBtn.IsEnabled = false;
+        ShowStatus("Verifying activation key…", isError: false);
+        try
+        {
+            var res = await SignInWindow.ActivateKeyAsync(session.token, key);
+            if (!res.ok)
+            {
+                ShowStatus(res.error, isError: true);
+                return;
+            }
+            SignInWindow.SaveSession(session.email, res.token, res.activationKey);
+            _keyVal.Text = $"Active key: {res.activationKey}";
+            ShowStatus(
+                res.kickedPrevious
+                    ? "Activation key applied. The previous device using this key has been signed out."
+                    : "Activation key applied on this device.",
+                isError: false);
+        }
+        catch (HttpRequestException)
+        {
+            ShowStatus("Could not reach syncrobyt.com. Check your internet connection.", isError: true);
+        }
+        catch (TaskCanceledException)
+        {
+            ShowStatus("Request timed out. Try again.", isError: true);
+        }
+        finally
+        {
+            _applyBtn.IsEnabled = true;
+        }
+    }
+
+    void ShowStatus(string text, bool isError)
+    {
+        _status.Text = text;
+        _status.Foreground = isError
+            ? new SolidColorBrush(Color.FromRgb(255, 138, 150))
+            : new SolidColorBrush(Color.FromRgb(167, 243, 208));
+        _status.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 }

@@ -16,6 +16,7 @@ import {
   verifyFibWebhookAuth,
 } from './fibPayment.ts';
 import { ActivationCodeStore } from './activationCodes.ts';
+import { KeyLeaseStore, normalizeLicenseKeyInput } from './keyLeases.ts';
 import { createLicenseKey, normalizeComputerId } from './licenseKeys.ts';
 import {
   getTelegramBotConfig,
@@ -42,6 +43,7 @@ export interface ServerAppOptions {
   orders?: PaymentOrderStore;
   processedFibStore?: ProcessedFibTxStore;
   activationCodes?: ActivationCodeStore;
+  keyLeases?: KeyLeaseStore;
   secret?: string;
   adminSecret?: string;
   fibWebhookSecret?: string;
@@ -95,13 +97,19 @@ function setSessionCookie(res: Response, token: string): void {
   });
 }
 
-function buildAuthEnvelope(account: PublicAccount, secret: string, deviceId?: string) {
+function buildAuthEnvelope(
+  account: PublicAccount,
+  secret: string,
+  deviceId?: string,
+  activationKey?: string
+) {
   const token = signAuthToken(
     {
       id: account.id,
       email: account.email,
       fullName: account.fullName,
       ...(deviceId ? { deviceId } : {}),
+      ...(activationKey ? { activationKey } : {}),
     },
     secret
   );
@@ -154,6 +162,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   const orders = options.orders ?? new PaymentOrderStore();
   const processedFibStore = options.processedFibStore ?? new ProcessedFibTxStore();
   const activationCodes = options.activationCodes ?? new ActivationCodeStore();
+  const keyLeases = options.keyLeases ?? new KeyLeaseStore();
   const secret = options.secret ?? getAuthSecret();
   const adminSecret = options.adminSecret ?? process.env.ADMIN_SECRET?.trim() ?? '';
   const fibWebhookSecret =
@@ -297,10 +306,52 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       return;
     }
 
-    if (claims.deviceId) {
+    let activeKey: string | null = null;
+    if (claims.activationKey) {
+      const { deviceId: callerDeviceId } = readDeviceMeta(req);
+      if (callerDeviceId && claims.deviceId && callerDeviceId !== claims.deviceId) {
+        res.status(401).json({ ok: false, error: 'Session belongs to another device.' });
+        return;
+      }
+      const lease = keyLeases.findByKey(claims.activationKey);
+      if (!lease) {
+        res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+        res.status(401).json({
+          ok: false,
+          error: 'This activation key was signed out. Please re-apply your activation key.',
+        });
+        return;
+      }
+      if (lease.deviceId !== claims.deviceId) {
+        res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+        res.status(401).json({
+          ok: false,
+          error: `Signed out because activation key ${claims.activationKey} was activated on another device (${lease.deviceName}).`,
+        });
+        return;
+      }
+      if (lease.sessionJti !== claims.jti || lease.userId !== stored.id) {
+        res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+        res.status(401).json({
+          ok: false,
+          error: 'This device session was signed out. Please sign in and apply your activation key again.',
+        });
+        return;
+      }
+      activeKey = lease.activationKey;
+    } else if (claims.deviceId) {
       const { deviceId: callerDeviceId } = readDeviceMeta(req);
       if (callerDeviceId && callerDeviceId !== claims.deviceId) {
         res.status(401).json({ ok: false, error: 'Session belongs to another device.' });
+        return;
+      }
+      const keyLease = stored.license?.key ? keyLeases.findByKey(stored.license.key) : undefined;
+      if (keyLease && keyLease.deviceId !== claims.deviceId) {
+        res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+        res.status(401).json({
+          ok: false,
+          error: `Signed out because activation key ${stored.license!.key} was activated on another device (${keyLease.deviceName}).`,
+        });
         return;
       }
       if (!stored.activeDevice) {
@@ -327,15 +378,28 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
         });
         return;
       }
+      activeKey = stored.license?.key ?? null;
     }
 
-    const account = toPublicAccount(stored);
+    const baseAccount = toPublicAccount(stored);
+    const keyLeaseForOwner = stored.license?.key
+      ? keyLeases.findByKey(stored.license.key)
+      : undefined;
+    const account = keyLeaseForOwner
+      ? {
+          ...baseAccount,
+          activeDevice: {
+            deviceName: keyLeaseForOwner.deviceName,
+            signedInAt: keyLeaseForOwner.activatedAt,
+          },
+        }
+      : baseAccount;
     const hashSign = createSignedAuthProof(
       {
         id: account.id,
         email: account.email,
         fullName: account.fullName,
-        licenseKey: account.license?.key ?? null,
+        licenseKey: activeKey ?? account.license?.key ?? null,
       },
       secret
     );
@@ -343,6 +407,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     res.status(200).json({
       ok: true,
       account,
+      activeKey,
       token,
       hashSign,
     });
@@ -399,6 +464,9 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     const claims = token ? verifyAuthToken(token, secret) : null;
     const { deviceId } = readDeviceMeta(req);
     const targetDeviceId = claims?.deviceId || deviceId;
+    if (targetDeviceId) {
+      keyLeases.releaseByDevice(targetDeviceId);
+    }
     if (claims && targetDeviceId) {
       store.clearDesktopDevice(claims.sub, targetDeviceId);
     }
@@ -413,11 +481,16 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       res.status(401).json({ ok: false, error: 'Authentication required.' });
       return;
     }
-    const updated = store.clearDesktopDevice(claims.sub);
-    if (!updated) {
+    const stored = store.findById(claims.sub);
+    if (!stored) {
       res.status(404).json({ ok: false, error: 'Account not found.' });
       return;
     }
+    if (stored.license?.key) {
+      keyLeases.releaseByKey(stored.license.key);
+    }
+    keyLeases.releaseByUser(stored.id);
+    const updated = store.clearDesktopDevice(claims.sub);
     res.status(200).json({ ok: true, account: updated });
   });
 
@@ -934,6 +1007,107 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       license: attached.license,
       account: finalAccount,
       hashSign,
+    });
+  });
+
+  router.post('/license/activate', (req: Request, res: Response) => {
+    const token = extractToken(req);
+    const claims = token ? verifyAuthToken(token, secret) : null;
+    if (!claims) {
+      res.status(401).json({ ok: false, error: 'Please sign in before applying an activation key.' });
+      return;
+    }
+
+    const account = store.findById(claims.sub);
+    if (!account) {
+      res.status(404).json({ ok: false, error: 'Account not found.' });
+      return;
+    }
+
+    const { deviceId: reqDeviceId, deviceName } = readDeviceMeta(req);
+    const deviceId = reqDeviceId || claims.deviceId || '';
+    if (!deviceId || deviceId.length < 6) {
+      res.status(400).json({ ok: false, error: 'A valid device ID is required to activate SyncroByt.' });
+      return;
+    }
+
+    const rawKey =
+      typeof req.body?.activationKey === 'string'
+        ? req.body.activationKey
+        : typeof req.body?.key === 'string'
+          ? req.body.key
+          : typeof req.body?.code === 'string'
+            ? req.body.code
+            : '';
+    const cleanKey = normalizeLicenseKeyInput(rawKey);
+    if (!cleanKey) {
+      res.status(400).json({ ok: false, error: 'Enter your SyncroByt activation key.' });
+      return;
+    }
+
+    let resolvedKey: string | null = null;
+    const ownerAccount = store.findByLicenseKey(cleanKey);
+    if (ownerAccount?.license) {
+      resolvedKey = ownerAccount.license.key;
+    } else {
+      const redeemed = activationCodes.redeem(cleanKey, account.email);
+      if (!redeemed.ok) {
+        res.status(redeemed.status === 404 ? 404 : redeemed.status).json({
+          ok: false,
+          error:
+            redeemed.status === 404
+              ? 'Invalid activation key. Check your key in My Account on syncrobyt.com.'
+              : redeemed.error,
+        });
+        return;
+      }
+      resolvedKey = redeemed.record.code;
+      if (!account.license) {
+        store.attachLicenseWithKey(account.id, null, resolvedKey, 'Activation Code');
+      }
+    }
+
+    const refreshed = store.findById(account.id)!;
+    const { token: activeToken, hashSign } = buildAuthEnvelope(
+      toPublicAccount(refreshed),
+      secret,
+      deviceId,
+      resolvedKey
+    );
+    const activeClaims = verifyAuthToken(activeToken, secret);
+    if (!activeClaims) {
+      res.status(500).json({ ok: false, error: 'Could not issue device activation session.' });
+      return;
+    }
+
+    const { lease, kickedPrevious } = keyLeases.claimKey({
+      activationKey: resolvedKey,
+      deviceId,
+      deviceName,
+      userId: refreshed.id,
+      email: refreshed.email,
+      sessionJti: activeClaims.jti,
+    });
+
+    if (kickedPrevious && kickedPrevious.userId !== refreshed.id) {
+      store.clearDesktopDevice(kickedPrevious.userId, kickedPrevious.deviceId);
+    }
+    const bound = store.bindDesktopDevice(refreshed.id, deviceId, deviceName, activeClaims.jti);
+    const finalAccount = bound.account ?? toPublicAccount(refreshed);
+
+    setSessionCookie(res, activeToken);
+    res.status(200).json({
+      ok: true,
+      activationKey: resolvedKey,
+      token: activeToken,
+      hashSign,
+      account: finalAccount,
+      activeDevice: {
+        deviceName: lease.deviceName,
+        signedInAt: lease.activatedAt,
+      },
+      kickedPreviousDevice: Boolean(kickedPrevious),
+      previousDeviceName: kickedPrevious?.deviceName ?? null,
     });
   });
 

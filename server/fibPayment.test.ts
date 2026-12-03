@@ -8,6 +8,7 @@ import {
   ProcessedFibTxStore,
   verifyFibWebhookAuth,
 } from './fibPayment.ts';
+import { KeyLeaseStore } from './keyLeases.ts';
 import { PaymentOrderStore } from './paymentOrders.ts';
 import { UserStore } from './userStore.ts';
 
@@ -23,6 +24,7 @@ async function withServer(
     store,
     orders: new PaymentOrderStore(null),
     processedFibStore: new ProcessedFibTxStore(null),
+    keyLeases: new KeyLeaseStore(null),
     secret: TEST_SECRET,
     adminSecret: TEST_ADMIN_SECRET,
     fibWebhookSecret: TEST_WEBHOOK_SECRET,

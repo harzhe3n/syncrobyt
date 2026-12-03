@@ -131,6 +131,12 @@ export class UserStore {
     return this.accounts.find((acc) => acc.id === id);
   }
 
+  findByLicenseKey(key: string): StoredAccount | undefined {
+    const clean = key.trim().toUpperCase();
+    if (!clean) return undefined;
+    return this.accounts.find((acc) => acc.license?.key.trim().toUpperCase() === clean);
+  }
+
   attachPhone(userId: string, phone: string): boolean {
     const clean = normalizeIraqPhone(phone);
     if (!clean) return false;

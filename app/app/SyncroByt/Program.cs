@@ -447,6 +447,11 @@ sealed class Host : IHost
         _window.Activate();
     }
 
+    public void OpenActivationSettings()
+    {
+        SignInWindow.ShowActivationSettingsDialog(() => { _window?.Close(); OnSignOut(); });
+    }
+
     public void ShowMenu()
     {
         _menu?.Close();
@@ -470,6 +475,7 @@ sealed class Host : IHost
         }
         items.Add(new GlassItem { Separator = true });
         items.Add(new GlassItem { Text = "Check for updates", Glyph = '\uE895', Click = () => _ = UI.UpdateWindow.CheckNowAsync(s) });
+        items.Add(new GlassItem { Text = "Activation & Account", Glyph = '\uE8D7', Click = OpenActivationSettings });
         items.Add(new GlassItem { Text = "Sign out", Glyph = '\uF3B1', Click = () => { _window?.Close(); OnSignOut(); } });
         items.Add(new GlassItem { Separator = true });
         items.Add(new GlassItem { Text = Strings.T("tray_quit", lang), Glyph = '', Danger = true, Click = Quit });

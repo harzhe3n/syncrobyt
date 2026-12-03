@@ -7,6 +7,7 @@ export interface AuthTokenClaims {
   email: string;
   fullName: string;
   deviceId?: string;
+  activationKey?: string;
   iat: number;
   exp: number;
   jti: string;
@@ -134,7 +135,13 @@ export function verifyHashSign(payload: string, signature: string, secret: strin
  * Creates an HMAC-SHA256 signed session token (header.payload.signature).
  */
 export function signAuthToken(
-  user: { id: string; email: string; fullName: string; deviceId?: string },
+  user: {
+    id: string;
+    email: string;
+    fullName: string;
+    deviceId?: string;
+    activationKey?: string;
+  },
   secret: string,
   ttlSeconds: number = DEFAULT_TOKEN_TTL_SECONDS
 ): string {
@@ -144,6 +151,7 @@ export function signAuthToken(
     email: user.email,
     fullName: user.fullName,
     ...(user.deviceId ? { deviceId: user.deviceId } : {}),
+    ...(user.activationKey ? { activationKey: user.activationKey } : {}),
     iat: now,
     exp: now + ttlSeconds,
     jti: crypto.randomUUID(),

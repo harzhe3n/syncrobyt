@@ -14,6 +14,7 @@ import {
 import { ActivationCodeStore } from './activationCodes.ts';
 import { createServerApp } from './app.ts';
 import { ProcessedFibTxStore } from './fibPayment.ts';
+import { KeyLeaseStore } from './keyLeases.ts';
 import { PaymentOrderStore } from './paymentOrders.ts';
 import { UserStore } from './userStore.ts';
 
@@ -29,6 +30,7 @@ async function withServer(
     orders: new PaymentOrderStore(null),
     processedFibStore: new ProcessedFibTxStore(null),
     activationCodes: new ActivationCodeStore(null),
+    keyLeases: new KeyLeaseStore(null),
     secret: TEST_SECRET,
     adminSecret: TEST_ADMIN_SECRET,
     paymentConfig: {
@@ -685,5 +687,171 @@ test('enforces strictly one signed-in desktop device per licensed account', asyn
       },
     });
     assert.equal(dev1AfterLogout.status, 401);
+  });
+});
+
+test('POST /api/license/activate requires sign-in, binds activation key to 1 PC, and kicks out main PC when reused', async () => {
+  await withServer(async (baseUrl) => {
+    // Unauthenticated activation attempt is rejected (401)
+    const noAuth = await fetch(`${baseUrl}/api/license/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        activationKey: 'SYNC-2026-0000-0000',
+        deviceId: 'DEV-MAIN-PC-0001',
+        deviceName: 'Main-PC',
+      }),
+    });
+    assert.equal(noAuth.status, 401);
+
+    // Create Main account with an issued license key
+    const ownerRes = await fetch(`${baseUrl}/api/admin/accounts/free`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${TEST_ADMIN_SECRET}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        fullName: 'Main Owner',
+        email: 'main@syncrobyt.app',
+        password: 'password123',
+      }),
+    });
+    assert.equal(ownerRes.status, 201);
+    const ownerData = (await ownerRes.json()) as { account: { license: { key: string } } };
+    const sharedKey = ownerData.account.license.key;
+
+    // Main PC signs in first (credentials check)
+    const mainLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'main@syncrobyt.app', password: 'password123' }),
+    });
+    assert.equal(mainLogin.status, 200);
+    const { token: mainAuthToken } = (await mainLogin.json()) as { token: string };
+
+    // Fake activation key fails with 404
+    const fakeKey = await fetch(`${baseUrl}/api/license/activate`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${mainAuthToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        activationKey: 'SYNC-2026-FAKE-KEY1',
+        deviceId: 'DEV-MAIN-PC-0001',
+        deviceName: 'Main-PC',
+      }),
+    });
+    assert.equal(fakeKey.status, 404);
+
+    // Main PC applies the real activation key -> gets key-bound session token
+    const mainAct = await fetch(`${baseUrl}/api/license/activate`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${mainAuthToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        activationKey: sharedKey,
+        deviceId: 'DEV-MAIN-PC-0001',
+        deviceName: 'Main-PC',
+      }),
+    });
+    assert.equal(mainAct.status, 200);
+    const mainActJson = (await mainAct.json()) as {
+      token: string;
+      activationKey: string;
+      kickedPreviousDevice: boolean;
+    };
+    assert.equal(mainActJson.activationKey, sharedKey);
+    assert.equal(mainActJson.kickedPreviousDevice, false);
+
+    // Main PC verifies active session cleanly
+    const mainCheck1 = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${mainActJson.token}`,
+        'X-Device-Id': 'DEV-MAIN-PC-0001',
+      },
+    });
+    assert.equal(mainCheck1.status, 200);
+    const mainCheck1Json = (await mainCheck1.json()) as { activeKey: string };
+    assert.equal(mainCheck1Json.activeKey, sharedKey);
+
+    // Another user registers on Friend-PC and applies the SAME activation key
+    const friendReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Friend User',
+        email: 'friend@syncrobyt.app',
+        phone: '0750 444 5566',
+        password: 'password123',
+      }),
+    });
+    assert.equal(friendReg.status, 201);
+    const { token: friendAuthToken } = (await friendReg.json()) as { token: string };
+
+    const friendAct = await fetch(`${baseUrl}/api/license/activate`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${friendAuthToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        activationKey: sharedKey,
+        deviceId: 'DEV-FRIEND-PC-02',
+        deviceName: 'Friend-PC',
+      }),
+    });
+    assert.equal(friendAct.status, 200);
+    const friendActJson = (await friendAct.json()) as {
+      token: string;
+      kickedPreviousDevice: boolean;
+      previousDeviceName: string;
+    };
+    assert.equal(friendActJson.kickedPreviousDevice, true);
+    assert.equal(friendActJson.previousDeviceName, 'Main-PC');
+
+    // Main PC is now kicked out (401) on its next /api/auth/me check!
+    const mainKicked = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${mainActJson.token}`,
+        'X-Device-Id': 'DEV-MAIN-PC-0001',
+      },
+    });
+    assert.equal(mainKicked.status, 401);
+
+    // Friend PC stays active (200)
+    const friendCheck = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${friendActJson.token}`,
+        'X-Device-Id': 'DEV-FRIEND-PC-02',
+      },
+    });
+    assert.equal(friendCheck.status, 200);
+
+    // Main PC re-applies the key -> kicks Friend PC out!
+    const mainReclaim = await fetch(`${baseUrl}/api/license/activate`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${mainAuthToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        activationKey: sharedKey,
+        deviceId: 'DEV-MAIN-PC-0001',
+        deviceName: 'Main-PC',
+      }),
+    });
+    assert.equal(mainReclaim.status, 200);
+
+    const friendKicked = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${friendActJson.token}`,
+        'X-Device-Id': 'DEV-FRIEND-PC-02',
+      },
+    });
+    assert.equal(friendKicked.status, 401);
   });
 });
