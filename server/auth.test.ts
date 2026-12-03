@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   computeHashSign,
   createSignedAuthProof,
@@ -22,6 +25,9 @@ async function withServer(
   fn: (baseUrl: string) => Promise<void>
 ): Promise<void> {
   const store = new UserStore(null);
+  const installerDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'syncrobyt-download-test-'));
+  const installerPath = path.join(installerDirectory, 'SyncroBytSetup.exe');
+  fs.writeFileSync(installerPath, 'test-installer');
   const app = createServerApp({
     store,
     orders: new PaymentOrderStore(null),
@@ -36,6 +42,7 @@ async function withServer(
       configured: true,
     },
     licenseKeyGenerator: (computerId) => `TEST-KEY-${computerId}`,
+    installerPath,
     serveStatic: false,
   });
   const server = http.createServer(app);
@@ -46,9 +53,14 @@ async function withServer(
   try {
     await fn(baseUrl);
   } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve()))
-    );
+    try {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve()))
+      );
+    } finally {
+      fs.unlinkSync(installerPath);
+      fs.rmdirSync(installerDirectory);
+    }
   }
 }
 
@@ -246,6 +258,11 @@ test('accounts only receive a license after an admin approves a pending payment 
     assert.equal(pendingMe.order.status, 'pending');
     assert.equal(pendingMe.account.license, null);
 
+    const pendingDownload = await fetch(`${baseUrl}/api/download/windows`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+    });
+    assert.equal(pendingDownload.status, 403);
+
     // 10. Only the configured admin secret can approve and issue a key.
     const deniedAdmin = await fetch(`${baseUrl}/api/admin/orders`, {
       headers: { Authorization: 'Bearer wrong-admin-secret' },
@@ -281,6 +298,13 @@ test('accounts only receive a license after an admin approves a pending payment 
     assert.equal(paidMe.account.license.key, paidMe.order.licenseKey);
     assert.equal(paidMe.account.license.computerId, 'SB-ABCD-EFGH-JKLM-NPQR');
     assert.ok(paidMe.hashSign.signature);
+
+    const download = await fetch(`${baseUrl}/api/download/windows`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+    });
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get('content-disposition') ?? '', /SyncroBytSetup\.exe/);
+    assert.equal(await download.text(), 'test-installer');
 
     // 12. Repeated approval returns the original key, without issuing another one.
     const repeatedApproval = await fetch(

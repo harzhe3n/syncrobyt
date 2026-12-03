@@ -105,7 +105,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   // Copy & download feedback
   const [copiedKey, setCopiedKey] = useState(false);
-  const [downloadedOs, setDownloadedOs] = useState<OsPlatform | null>(null);
 
   useEffect(() => {
     setOsPlatform(defaultOs);
@@ -129,7 +128,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setSenderPhone('');
       setPaymentConfig(null);
       setPaymentConfigError(null);
-      setDownloadedOs(null);
       if (currentUser) {
         setCheckoutName(currentUser.fullName);
         setCheckoutEmail(currentUser.email);
@@ -348,8 +346,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   };
 
   const handleDownloadInstaller = (os: OsPlatform) => {
-    setDownloadedOs(os);
-    window.setTimeout(() => setDownloadedOs(null), 2600);
+    if (os !== 'windows') return;
+    window.location.assign('/api/download/windows');
   };
 
   const tabLabels: Record<PortalTab, string> = {
@@ -577,17 +575,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           onClick={() => handleDownloadInstaller('windows')}
                           className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
                         >
-                          {downloadedOs === 'windows' ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-[#7C3AED]" />
-                              <span>Windows Ready</span>
-                            </>
-                          ) : (
-                            <>
-                              <Download className="h-3.5 w-3.5" />
-                              <span>Get for Windows</span>
-                            </>
-                          )}
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Download for Windows</span>
                         </button>
                       </div>
                     </div>
@@ -992,17 +981,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             onClick={() => handleDownloadInstaller('windows')}
                             className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
                           >
-                            {downloadedOs === 'windows' ? (
-                              <>
-                                <Check className="h-3.5 w-3.5 text-[#7C3AED]" />
-                                <span>Windows Ready</span>
-                              </>
-                            ) : (
-                              <>
-                                <Download className="h-3.5 w-3.5" />
-                                <span>Get for Windows</span>
-                              </>
-                            )}
+                            <Download className="h-3.5 w-3.5" />
+                            <span>Download for Windows</span>
                           </button>
                         </div>
                       </div>

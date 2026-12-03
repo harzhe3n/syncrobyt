@@ -26,6 +26,7 @@ export interface ServerAppOptions {
   adminSecret?: string;
   paymentConfig?: PublicPaymentConfig;
   licenseKeyGenerator?: (computerId: string) => string;
+  installerPath?: string;
   serveStatic?: boolean;
   distDir?: string;
 }
@@ -109,6 +110,22 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   const secret = options.secret ?? getAuthSecret();
   const adminSecret = options.adminSecret ?? process.env.ADMIN_SECRET?.trim() ?? '';
   const paymentConfig = options.paymentConfig ?? getManualPaymentConfig();
+  const configuredInstallerPath =
+    options.installerPath ?? process.env.SYNCROBYT_INSTALLER_PATH?.trim();
+  const installerPath =
+    configuredInstallerPath ||
+    path.resolve(
+      process.cwd(),
+      '..',
+      '..',
+      'app',
+      'app',
+      'Installer',
+      'bin',
+      'Release',
+      'net48',
+      'SyncroBytSetup.exe'
+    );
 
   router.use(express.json());
 
@@ -116,6 +133,50 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     res.json({ ok: true, service: 'syncrobyt-auth', timestamp: new Date().toISOString() });
   });
 
+  router.get('/download/windows', (req: Request, res: Response) => {
+    const token = extractToken(req);
+    const claims = token ? verifyAuthToken(token, secret) : null;
+    if (!claims) {
+      res.status(401).json({ ok: false, error: 'Please sign in to download SyncroByt.' });
+      return;
+    }
+
+    const account = store.findById(claims.sub);
+    if (!account) {
+      res.status(404).json({ ok: false, error: 'Account not found.' });
+      return;
+    }
+    if (!account.license?.key) {
+      res.status(403).json({ ok: false, error: 'An active license is required to download SyncroByt.' });
+      return;
+    }
+
+    let installerStats: fs.Stats;
+    try {
+      installerStats = fs.statSync(installerPath);
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        res.status(503).json({ ok: false, error: 'The SyncroByt installer is not available on the server.' });
+        return;
+      }
+      console.error('Could not access the configured SyncroByt installer:', error);
+      res.status(500).json({ ok: false, error: 'Could not access the SyncroByt installer.' });
+      return;
+    }
+    if (!installerStats.isFile()) {
+      res.status(503).json({ ok: false, error: 'The configured SyncroByt installer is not a file.' });
+      return;
+    }
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.download(installerPath, 'SyncroBytSetup.exe', (error) => {
+      if (!error) return;
+      console.error('Could not send the SyncroByt installer:', error);
+      if (!res.headersSent) {
+        res.status(500).json({ ok: false, error: 'Could not send the SyncroByt installer.' });
+      }
+    });
+  });
   router.post('/auth/register', (req: Request, res: Response) => {
     const { fullName, email, password } = req.body ?? {};
     const result = store.register({ fullName, email, password });

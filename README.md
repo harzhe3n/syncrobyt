@@ -41,7 +41,10 @@ Set these server-only values in `.env` (never commit that file):
 - `FIB_RECEIVER_PHONE`: your Iraqi FIB receiver number.
 - `FIB_MIN_USD` and `FIB_MIN_IQD`: the accepted payment amounts (defaults are `$3` and `3900 IQD`).
 - `SYNCROBYT_LICENSE_PRIVATE_KEY_B64`: the existing SyncroByt ECDSA P-256 PKCS#8 private key, Base64-encoded. Keep it only in the server environment; never put it in frontend code or Git.
+- `SYNCROBYT_INSTALLER_PATH`: absolute path to `SyncroBytSetup.exe` on the server. Locally, the server falls back to the installer built under the sibling `app` folder.
 
 For production, build the frontend and server, then run `npm start` behind Nginx
 so `/api/*` requests reach the Node server. Do not serve only the `dist` folder:
-the manual checkout and admin approval require the API.
+the manual checkout, admin approval, and authenticated installer download require
+the API. Copy the installer to the VPS and configure `SYNCROBYT_INSTALLER_PATH`
+there; the installer binary is not stored in this Git repository.
