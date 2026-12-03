@@ -3,23 +3,28 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
+using SyncroByt.Core;
+using SyncroByt.UI.Glass;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using static SyncroByt.UI.Glass.GlassKit;
 
 namespace SyncroByt;
 
@@ -32,26 +37,27 @@ sealed class SignInWindow : Window
     const string LogoutUrl = BaseUrl + "/api/auth/logout";
     const string MeUrl = BaseUrl + "/api/auth/me";
     const string CheckoutTabUrl = BaseUrl + "/#checkout";
-    const string SignUpTabUrl = BaseUrl + "/#signup";
+
+    const double DefaultWd = 760, DefaultHd = 700, Radius = 22;
 
     static readonly HttpClient Client = new(new HttpClientHandler { UseCookies = false })
     {
         Timeout = TimeSpan.FromSeconds(15),
     };
 
-    static readonly string SessionPath = Path.Combine(
+    static readonly string SessionPath = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "SyncroByt",
         "account-session.json");
 
     public static bool IsAccountLicensed { get; private set; }
 
-    static readonly string DeviceFallbackPath = Path.Combine(
+    static readonly string DeviceFallbackPath = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "SyncroByt",
         "device-id.txt");
 
-    static readonly string NoticePath = Path.Combine(
+    static readonly string NoticePath = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "SyncroByt",
         "signout-notice.txt");
@@ -61,7 +67,7 @@ sealed class SignInWindow : Window
         try
         {
             if (string.IsNullOrWhiteSpace(reason)) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(NoticePath)!);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(NoticePath)!);
             File.WriteAllText(NoticePath, reason.Trim());
         }
         catch { }
@@ -82,6 +88,11 @@ sealed class SignInWindow : Window
         }
     }
 
+    static void ClearSignOutNotice()
+    {
+        try { if (File.Exists(NoticePath)) File.Delete(NoticePath); } catch { }
+    }
+
     static string GetDeviceId()
     {
         string raw = "";
@@ -98,6 +109,17 @@ sealed class SignInWindow : Window
         {
             try
             {
+                using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var subKey = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+                raw = subKey?.GetValue("MachineGuid") as string ?? "";
+            }
+            catch { }
+        }
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            try
+            {
                 if (File.Exists(DeviceFallbackPath))
                 {
                     raw = File.ReadAllText(DeviceFallbackPath).Trim();
@@ -105,7 +127,7 @@ sealed class SignInWindow : Window
                 if (string.IsNullOrWhiteSpace(raw))
                 {
                     raw = Guid.NewGuid().ToString("N");
-                    Directory.CreateDirectory(Path.GetDirectoryName(DeviceFallbackPath)!);
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(DeviceFallbackPath)!);
                     File.WriteAllText(DeviceFallbackPath, raw);
                 }
             }
@@ -132,37 +154,27 @@ sealed class SignInWindow : Window
     {
         try
         {
-            if (File.Exists(SessionPath))
+            var saved = ReadSavedSession();
+            if (!string.IsNullOrWhiteSpace(saved.token))
             {
-                var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
-                if (saved != null && !string.IsNullOrWhiteSpace(saved.Token))
+                var deviceId = GetDeviceId();
+                var body = new JsonObject { ["deviceId"] = deviceId }.ToJsonString();
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                using var req = new HttpRequestMessage(HttpMethod.Post, LogoutUrl)
                 {
-                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-                    using var req = new HttpRequestMessage(HttpMethod.Post, LogoutUrl)
-                    {
-                        Content = new StringContent(
-                            JsonSerializer.Serialize(new { deviceId = GetDeviceId() }),
-                            Encoding.UTF8,
-                            "application/json"),
-                    };
-                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.Token);
-                    req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
-                    Client.SendAsync(req, cts.Token).GetAwaiter().GetResult();
-                }
+                    Content = new StringContent(body, Encoding.UTF8, "application/json"),
+                };
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.token);
+                req.Headers.TryAddWithoutValidation("X-Device-Id", deviceId);
+                Client.SendAsync(req, cts.Token).GetAwaiter().GetResult();
             }
         }
         catch { }
 
         IsAccountLicensed = false;
+        LastSignOutReason = null;
+        ClearSignOutNotice();
         TryDeleteSession();
-    }
-
-    sealed class SavedSession
-    {
-        public string Email { get; set; } = "";
-        public string Token { get; set; } = "";
-        public string LicenseKey { get; set; } = "";
-        public string VerifiedAtUtc { get; set; } = "";
     }
 
     enum Lang { En, Ku, Ar }
@@ -171,17 +183,26 @@ sealed class SignInWindow : Window
     {
         public string WindowTitle = "";
         public string Welcome = "";
+        public string WelcomeSignUp = "";
         public string Subtitle = "";
+        public string SubtitleSignUp = "";
         public string SignInTab = "";
         public string SignUpTab = "";
         public string FullNameLabel = "";
         public string PhoneLabel = "";
         public string EmailLabel = "";
         public string PasswordLabel = "";
+        public string PasswordSignUpLabel = "";
         public string CodeLabel = "";
+        public string PasteBtn = "";
+        public string PastedMsg = "";
         public string PayLink = "";
         public string SubmitSignIn = "";
         public string SubmitSignUp = "";
+        public string Working = "";
+        public string SignedInSuccess = "";
+        public string SignedInSuccessKicked = "";
+        public string SignedInSuccessKickedNamed = "";
         public string ServerLabel = "";
         public string ErrName = "";
         public string ErrPhone = "";
@@ -195,80 +216,111 @@ sealed class SignInWindow : Window
     {
         [Lang.En] = new CopyPack
         {
-            WindowTitle = "Account · SyncroByt",
-            Welcome = "Welcome back",
-            Subtitle = "SyncroByt requires an account with an active license.",
+            WindowTitle = "SyncroByt — Sign in",
+            Welcome = "Sign in to SyncroByt",
+            WelcomeSignUp = "Create your account",
+            Subtitle = "Sign in and apply your activation key to unlock SyncroByt.",
+            SubtitleSignUp = "Create an account and enter your activation key to unlock SyncroByt.",
             SignInTab = "Sign in",
             SignUpTab = "Create account",
             FullNameLabel = "Full name",
-            PhoneLabel = "Phone number (FIB)",
+            PhoneLabel = "Phone number (Iraqi mobile · required for FIB)",
             EmailLabel = "Email",
             PasswordLabel = "Password",
+            PasswordSignUpLabel = "Password (min 6 characters)",
             CodeLabel = "Activation key (required)",
-            PayLink = "Pay $3 via FIB on syncrobyt.com",
+            PasteBtn = "Paste",
+            PastedMsg = "Activation key pasted.",
+            PayLink = "Pay $3 via FIB on syncrobyt.com · wait up to 24 hours for admin activation",
             SubmitSignIn = "Sign in & Activate",
             SubmitSignUp = "Create account & Activate",
+            Working = "Connecting to syncrobyt.com…",
+            SignedInSuccess = "Signed in & activated! Opening SyncroByt…",
+            SignedInSuccessKicked = "Signed in & activated! Previous device signed out. Opening SyncroByt…",
+            SignedInSuccessKickedNamed = "Signed in & activated! Signed out previous device ({0}). Opening SyncroByt…",
             ServerLabel = "Server: syncrobyt.com",
             ErrName = "Please enter your full name.",
             ErrPhone = "Please enter a valid Iraqi mobile number (e.g. 0750 123 4567).",
             ErrEmailPw = "Enter your email and password.",
             ErrPwLen = "Password must be at least 6 characters.",
-            ErrNeedLicense = "Signed in. Enter your activation key above to unlock SyncroByt (after paying $3 via FIB, wait up to 24 hours for activation).",
+            ErrNeedLicense = "Signed in. Enter your activation key above to unlock SyncroByt (after paying $3 via FIB, wait up to 24 hours for admin activation).",
             Dir = FlowDirection.LeftToRight,
         },
         [Lang.Ku] = new CopyPack
         {
-            WindowTitle = "هەژمار · SyncroByt",
-            Welcome = "بەخێربێیتەوە",
-            Subtitle = "SyncroByt پێویستی بە هەژمارێک و کلیلی چالاککردن هەیە.",
+            WindowTitle = "SyncroByt — چوونەژوورەوە",
+            Welcome = "چوونەژوورەوە بۆ SyncroByt",
+            WelcomeSignUp = "دروستکردنی هەژمار",
+            Subtitle = "بچۆ ژوورەوە و کلیلی چالاککردنەکەت بنووسە بۆ کردنەوەی SyncroByt.",
+            SubtitleSignUp = "هەژمارێک دروست بکە و کلیلی چالاککردنەکەت بنووسە بۆ کردنەوەی SyncroByt.",
             SignInTab = "چوونەژوورەوە",
             SignUpTab = "دروستکردنی هەژمار",
             FullNameLabel = "ناوی تەواو",
-            PhoneLabel = "ژمارەی مۆبایل (FIB)",
+            PhoneLabel = "ژمارەی مۆبایلی عێراقی (پێویستە بۆ FIB)",
             EmailLabel = "ئیمەیڵ",
             PasswordLabel = "وشەی نهێنی",
+            PasswordSignUpLabel = "وشەی نهێنی (لانیکەم ٦ پیت)",
             CodeLabel = "کلیلی چالاککردن (پێویستە)",
-            PayLink = "پارەدانی ٣$ بە FIB لە syncrobyt.com",
+            PasteBtn = "لکاندن",
+            PastedMsg = "کلیلی چالاککردن لکێندرا.",
+            PayLink = "پارەدانی ٣$ بە FIB لە syncrobyt.com · دوای پارەدان تا ٢٤ کاتژمێر چاوەڕێی چالاککردنی ئەدمین بکە",
             SubmitSignIn = "چوونەژوورەوە و چالاککردن",
             SubmitSignUp = "دروستکردنی هەژمار و چالاککردن",
+            Working = "پەیوەندیکردن بە syncrobyt.com…",
+            SignedInSuccess = "چوویتە ژوورەوە و چالاککرا! SyncroByt دەکرێتەوە…",
+            SignedInSuccessKicked = "چالاککرا و ئامێری پێشوو دەرکرا! SyncroByt دەکرێتەوە…",
+            SignedInSuccessKickedNamed = "چالاککرا و ئامێری پێشوو ({0}) دەرکرا! SyncroByt دەکرێتەوە…",
             ServerLabel = "ڕاژەکار: syncrobyt.com",
             ErrName = "تکایە ناوی تەواوت بنووسە.",
-            ErrPhone = "تکایە ژمارەی مۆبایلی دروست بنووسە (نموونە: 0750 123 4567).",
+            ErrPhone = "تکایە ژمارەی مۆبایلی عێراقی دروست بنووسە (نموونە: 0750 123 4567).",
             ErrEmailPw = "ئیمەیڵ و وشەی نهێنی بنووسە.",
             ErrPwLen = "وشەی نهێنی دەبێت لانیکەم ٦ پیت بێت.",
-            ErrNeedLicense = "چوویتە ژوورەوە. تکایە کلیلی چالاککردنەکەت لە سەرەوە بنووسە (دوای پارەدانی ٣$ بە FIB، تا ٢٤ کاتژمێر چاوەڕێی چالاککردن بکە).",
+            ErrNeedLicense = "چوویتە ژوورەوە. تکایە کلیلی چالاککردنەکەت لە سەرەوە بنووسە بۆ کردنەوەی SyncroByt (دوای پارەدانی ٣$ بە FIB تا ٢٤ کاتژمێر چاوەڕێی چالاککردن بکە).",
             Dir = FlowDirection.RightToLeft,
         },
         [Lang.Ar] = new CopyPack
         {
-            WindowTitle = "الحساب · SyncroByt",
-            Welcome = "مرحبًا بعودتك",
-            Subtitle = "يتطلب SyncroByt حسابًا ومفتاح تفعيل نشطًا.",
+            WindowTitle = "SyncroByt — تسجيل الدخول",
+            Welcome = "تسجيل الدخول إلى SyncroByt",
+            WelcomeSignUp = "إنشاء حساب جديد",
+            Subtitle = "سجّل الدخول وأدخل مفتاح التفعيل لفتح SyncroByt.",
+            SubtitleSignUp = "أنشئ حسابًا وأدخل مفتاح التفعيل لفتح SyncroByt.",
             SignInTab = "تسجيل الدخول",
             SignUpTab = "إنشاء حساب",
             FullNameLabel = "الاسم الكامل",
-            PhoneLabel = "رقم الهاتف (FIB)",
+            PhoneLabel = "رقم الهاتف العراقي (مطلوب لـ FIB)",
             EmailLabel = "البريد الإلكتروني",
             PasswordLabel = "كلمة المرور",
+            PasswordSignUpLabel = "كلمة المرور (6 أحرف على الأقل)",
             CodeLabel = "مفتاح التفعيل (مطلوب)",
-            PayLink = "ادفع 3$ عبر FIB على syncrobyt.com",
+            PasteBtn = "لصق",
+            PastedMsg = "تم لصق مفتاح التفعيل.",
+            PayLink = "ادفع 3$ عبر FIB على syncrobyt.com · انتظر حتى 24 ساعة لتفعيل الإدارة",
             SubmitSignIn = "تسجيل الدخول والتفعيل",
             SubmitSignUp = "إنشاء حساب والتفعيل",
+            Working = "جارٍ الاتصال بـ syncrobyt.com…",
+            SignedInSuccess = "تم تسجيل الدخول والتفعيل! جارٍ فتح SyncroByt…",
+            SignedInSuccessKicked = "تم التفعيل وإخراج الجهاز السابق! جارٍ فتح SyncroByt…",
+            SignedInSuccessKickedNamed = "تم التفعيل وإخراج الجهاز السابق ({0})! جارٍ فتح SyncroByt…",
             ServerLabel = "الخادم: syncrobyt.com",
             ErrName = "يرجى إدخال اسمك الكامل.",
             ErrPhone = "يرجى إدخال رقم هاتف عراقي صحيح (مثال: 0750 123 4567).",
             ErrEmailPw = "أدخل البريد الإلكتروني وكلمة المرور.",
             ErrPwLen = "يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.",
-            ErrNeedLicense = "تم تسجيل الدخول. أدخل مفتاح التفعيل أعلاه لفتح SyncroByt (بعد دفع 3$ عبر FIB انتظر حتى 24 ساعة للتفعيل).",
+            ErrNeedLicense = "تم تسجيل الدخول. أدخل مفتاح التفعيل أعلاه لفتح SyncroByt (بعد دفع 3$ عبر FIB انتظر حتى 24 ساعة لتفعيل الإدارة).",
             Dir = FlowDirection.RightToLeft,
         },
     };
 
-    readonly Border _card = new();
+    readonly double _winW;
+    readonly double _winH;
+    readonly Grid _cardHost = new();
     readonly TextBlock _welcomeText = new();
     readonly TextBlock _subtitleText = new();
-    readonly Button _signInTab = new();
-    readonly Button _signUpTab = new();
+    readonly Border _signInTabBorder = new();
+    readonly TextBlock _signInTabLabel = new();
+    readonly Border _signUpTabBorder = new();
+    readonly TextBlock _signUpTabLabel = new();
     readonly StackPanel _nameGroup = new();
     readonly TextBlock _fullNameLabel = new();
     readonly TextBox _fullName = new();
@@ -278,63 +330,85 @@ sealed class SignInWindow : Window
     readonly TextBox _email = new();
     readonly TextBlock _passwordLabel = new();
     readonly PasswordBox _password = new();
+    readonly StackPanel _codeGroup = new();
     readonly TextBlock _codeLabel = new();
+    readonly TextBlock _pasteLabel = new();
     readonly TextBox _activationCode = new();
-    readonly Button _payLink = new();
+    readonly Border _statusBox = new();
     readonly TextBlock _status = new();
     readonly Button _submit = new();
+    readonly Button _payLink = new();
+    readonly TextBlock _payLinkText = new();
     readonly TextBlock _serverLabel = new();
-    readonly Dictionary<Lang, Button> _langButtons = new();
+    readonly Dictionary<Lang, (Border border, TextBlock label)> _langButtons = new();
 
     bool _isSignUpMode;
+    bool _busy;
     Lang _lang = Lang.En;
     string? _signedInToken;
     string? _signedInEmail;
+    string? _signedInPassword;
+    bool _signedInHasLicense;
 
     public static async Task<bool> TryRestoreSessionAsync()
     {
         try
         {
-            if (!File.Exists(SessionPath)) return false;
-            var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
-            if (saved == null || string.IsNullOrWhiteSpace(saved.Token) || string.IsNullOrWhiteSpace(saved.LicenseKey))
+            var saved = ReadSavedSession();
+            if (string.IsNullOrWhiteSpace(saved.token) || string.IsNullOrWhiteSpace(saved.licenseKey))
                 return false;
 
             using var req = new HttpRequestMessage(HttpMethod.Get, MeUrl);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.Token);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.token);
             req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
             using var res = await Client.SendAsync(req);
             var body = await res.Content.ReadAsStringAsync();
 
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            if (!res.IsSuccessStatusCode || !TryReadActiveKey(root, out var key))
+            JsonDocument? doc = TryParseJson(body);
+            using (doc)
             {
-                if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                var hasRoot = doc != null;
+                var root = hasRoot ? doc!.RootElement : default;
+
+                if (res.StatusCode == HttpStatusCode.Unauthorized)
                 {
-                    LastSignOutReason = ReadError(root, "");
+                    LastSignOutReason = hasRoot
+                        ? ReadError(root, "You were signed out because this activation key was activated on another device.")
+                        : "You were signed out because this activation key was activated on another device.";
                     TryDeleteSession();
+                    IsAccountLicensed = false;
+                    return false;
                 }
-                IsAccountLicensed = false;
-                return false;
+
+                if (res.StatusCode != HttpStatusCode.OK || !hasRoot || !TryReadActiveKey(root, out var key))
+                {
+                    IsAccountLicensed = false;
+                    return false;
+                }
+
+                var email = !string.IsNullOrWhiteSpace(saved.email) ? saved.email : ReadAccountEmail(root);
+                LastSignOutReason = null;
+                SaveSession(email, saved.token, key);
+                IsAccountLicensed = true;
+                return true;
             }
-
-            LastSignOutReason = null;
-
-            SaveSession(saved.Email, saved.Token, key);
-            IsAccountLicensed = true;
-            return true;
         }
         catch (HttpRequestException)
         {
-            return HasCachedLicensedSession();
+            LastSignOutReason = "Internet connection required. Connect to the internet to verify your SyncroByt activation with syncrobyt.com.";
+            IsAccountLicensed = false;
+            return false;
         }
         catch (TaskCanceledException)
         {
-            return HasCachedLicensedSession();
+            LastSignOutReason = "Could not reach syncrobyt.com. Connect to the internet and sign in to activate.";
+            IsAccountLicensed = false;
+            return false;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Write("RestoreSession error: " + ex.Message);
+            IsAccountLicensed = false;
             return false;
         }
     }
@@ -343,33 +417,39 @@ sealed class SignInWindow : Window
     {
         try
         {
-            if (!File.Exists(SessionPath)) return false;
-            var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
-            if (saved == null || string.IsNullOrWhiteSpace(saved.Token) || string.IsNullOrWhiteSpace(saved.LicenseKey))
+            var saved = ReadSavedSession();
+            if (string.IsNullOrWhiteSpace(saved.token) || string.IsNullOrWhiteSpace(saved.licenseKey))
+            {
+                IsAccountLicensed = false;
                 return false;
+            }
 
             using var req = new HttpRequestMessage(HttpMethod.Get, MeUrl);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.Token);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.token);
             req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
             using var res = await Client.SendAsync(req);
             var body = await res.Content.ReadAsStringAsync();
-            if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+
+            if (res.StatusCode == HttpStatusCode.Unauthorized)
             {
                 string reason = "You were signed out because this activation key was activated on another device.";
-                try
+                using (var errDoc = TryParseJson(body))
                 {
-                    using var errDoc = JsonDocument.Parse(body);
-                    reason = ReadError(errDoc.RootElement, reason);
+                    if (errDoc != null) reason = ReadError(errDoc.RootElement, reason);
                 }
-                catch { }
                 SaveSignOutNotice(reason);
                 IsAccountLicensed = false;
                 TryDeleteSession();
                 return false;
             }
-            if (!res.IsSuccessStatusCode) return true;
 
-            using var doc = JsonDocument.Parse(body);
+            if (res.StatusCode != HttpStatusCode.OK)
+                return true;
+
+            using var doc = TryParseJson(body);
+            if (doc == null)
+                return true;
+
             if (!TryReadActiveKey(doc.RootElement, out _))
             {
                 SaveSignOutNotice("Your activation key is no longer active on this device.");
@@ -387,277 +467,67 @@ sealed class SignInWindow : Window
         {
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Write("SessionCheck error: " + ex.Message);
             return true;
         }
     }
 
-    static bool HasCachedLicensedSession()
-    {
-        try
-        {
-            if (!File.Exists(SessionPath)) return false;
-            var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
-            if (saved != null && !string.IsNullOrWhiteSpace(saved.Token) && !string.IsNullOrWhiteSpace(saved.LicenseKey))
-            {
-                IsAccountLicensed = true;
-                return true;
-            }
-        }
-        catch { }
-        return false;
-    }
-
     public SignInWindow()
     {
-        Width = 980;
-        Height = 700;
-        MinWidth = 760;
-        MinHeight = 640;
+        var wa = SystemParameters.WorkArea;
+        _winW = Math.Min(DefaultWd, Math.Max(520, wa.Width - 40));
+        _winH = Math.Min(DefaultHd, Math.Max(560, wa.Height - 40));
+
+        Title = "SyncroByt";
+        Width = _winW;
+        Height = _winH;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Foreground = Brushes.White;
-        FontFamily = new FontFamily("Segoe UI");
+        FontFamily = UiFont;
+        Foreground = B(Ink);
 
         TrySetWindowIcon();
-        SourceInitialized += (_, _) => ApplyDarkTitleBar();
 
-        var rootGrid = new Grid
+        SourceInitialized += (_, _) =>
         {
-            Background = new LinearGradientBrush
+            try
             {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 1),
-                GradientStops = new GradientStopCollection
-                {
-                    new(Color.FromRgb(10, 8, 18), 0.0),
-                    new(Color.FromRgb(19, 13, 36), 0.55),
-                    new(Color.FromRgb(9, 12, 22), 1.0),
-                },
-            },
+                var h = new WindowInteropHelper(this).Handle;
+                var dpi = VisualTreeHelper.GetDpi(this);
+                Backdrop.Enable(h, (int)(_winW * dpi.DpiScaleX), (int)(_winH * dpi.DpiScaleY), (int)(Radius * dpi.DpiScaleX));
+            }
+            catch { }
         };
-        rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
 
-        // Ambient violet aura behind the centered glass card
-        var aura = new Border
+        Content = BuildLayout();
+        Opacity = 0;
+
+        ContentRendered += (_, _) =>
         {
-            Width = 520,
-            Height = 520,
-            CornerRadius = new CornerRadius(260),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Background = new RadialGradientBrush
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+            Topmost = true;
+            Activate();
+            Topmost = false;
+            _email.Focus();
+        };
+
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
             {
-                GradientStops = new GradientStopCollection
-                {
-                    new(Color.FromArgb(88, 139, 92, 246), 0.0),
-                    new(Color.FromArgb(26, 168, 85, 247), 0.55),
-                    new(Color.FromArgb(0, 0, 0, 0), 1.0),
-                },
-            },
+                DialogResult = false;
+                Close();
+            }
         };
-        Grid.SetColumn(aura, 0);
-        rootGrid.Children.Add(aura);
-
-        // Right-hand subtle brand rail matching the reference layout
-        var sideRail = new Border
-        {
-            Background = new SolidColorBrush(Color.FromArgb(140, 12, 12, 20)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)),
-            BorderThickness = new Thickness(1, 0, 0, 0),
-            Padding = new Thickness(20, 22, 20, 22),
-        };
-        Grid.SetColumn(sideRail, 1);
-
-        var sideStack = new StackPanel();
-        var topBrand = BuildBrandRow(iconSize: 22, fontSize: 16);
-        topBrand.HorizontalAlignment = HorizontalAlignment.Center;
-        topBrand.Margin = new Thickness(0, 0, 0, 18);
-        sideStack.Children.Add(topBrand);
-
-        var langBar = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-        langBar.Children.Add(MakeLangButton(Lang.En, "EN"));
-        langBar.Children.Add(MakeLangButton(Lang.Ku, "کوردی"));
-        langBar.Children.Add(MakeLangButton(Lang.Ar, "عربي"));
-        sideStack.Children.Add(langBar);
-
-        sideRail.Child = sideStack;
-        rootGrid.Children.Add(sideRail);
-
-        // Centered translucent dark glass auth card
-        _card.Width = 420;
-        _card.HorizontalAlignment = HorizontalAlignment.Center;
-        _card.VerticalAlignment = VerticalAlignment.Center;
-        _card.CornerRadius = new CornerRadius(20);
-        _card.Padding = new Thickness(28, 26, 28, 24);
-        _card.BorderThickness = new Thickness(1);
-        _card.BorderBrush = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255));
-        _card.Background = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0),
-            EndPoint = new Point(0.8, 1),
-            GradientStops = new GradientStopCollection
-            {
-                new(Color.FromArgb(228, 22, 20, 34), 0.0),
-                new(Color.FromArgb(238, 15, 14, 24), 1.0),
-            },
-        };
-        _card.Effect = new DropShadowEffect
-        {
-            Color = Colors.Black,
-            BlurRadius = 42,
-            ShadowDepth = 12,
-            Opacity = 0.65,
-        };
-        Grid.SetColumn(_card, 0);
-
-        var cardStack = new StackPanel();
-
-        var cardBrand = BuildBrandRow(iconSize: 24, fontSize: 18);
-        cardBrand.HorizontalAlignment = HorizontalAlignment.Center;
-        cardBrand.Margin = new Thickness(0, 0, 0, 14);
-        cardStack.Children.Add(cardBrand);
-
-        _welcomeText.FontSize = 20;
-        _welcomeText.FontWeight = FontWeights.Bold;
-        _welcomeText.Foreground = Brushes.White;
-        _welcomeText.HorizontalAlignment = HorizontalAlignment.Center;
-        _welcomeText.Margin = new Thickness(0, 0, 0, 6);
-        cardStack.Children.Add(_welcomeText);
-
-        _subtitleText.FontSize = 12;
-        _subtitleText.Foreground = new SolidColorBrush(Color.FromRgb(176, 174, 196));
-        _subtitleText.TextWrapping = TextWrapping.Wrap;
-        _subtitleText.TextAlignment = TextAlignment.Center;
-        _subtitleText.Margin = new Thickness(0, 0, 0, 16);
-        cardStack.Children.Add(_subtitleText);
-
-        // Segmented pill switcher (Sign in | Create account)
-        var tabPill = new Border
-        {
-            CornerRadius = new CornerRadius(11),
-            Padding = new Thickness(4),
-            Background = new SolidColorBrush(Color.FromArgb(140, 8, 8, 14)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 0, 14),
-        };
-        var tabsGrid = new Grid();
-        tabsGrid.ColumnDefinitions.Add(new ColumnDefinition());
-        tabsGrid.ColumnDefinitions.Add(new ColumnDefinition());
-
-        StylePillTab(_signInTab);
-        StylePillTab(_signUpTab);
-        _signInTab.Click += (_, _) => SetMode(signUp: false);
-        _signUpTab.Click += (_, _) => SetMode(signUp: true);
-        Grid.SetColumn(_signInTab, 0);
-        Grid.SetColumn(_signUpTab, 1);
-        tabsGrid.Children.Add(_signInTab);
-        tabsGrid.Children.Add(_signUpTab);
-        tabPill.Child = tabsGrid;
-        cardStack.Children.Add(tabPill);
-
-        // Full name & phone (only shown in Sign Up mode)
-        _fullNameLabel.FontSize = 11.5;
-        _fullNameLabel.Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204));
-        _fullNameLabel.Margin = new Thickness(2, 0, 2, 5);
-        _nameGroup.Children.Add(_fullNameLabel);
-        StyleInputBox(_fullName);
-        _nameGroup.Children.Add(_fullName);
-
-        _phoneLabel.FontSize = 11.5;
-        _phoneLabel.Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204));
-        _phoneLabel.Margin = new Thickness(2, 0, 2, 5);
-        _nameGroup.Children.Add(_phoneLabel);
-        StyleInputBox(_phone);
-        _nameGroup.Children.Add(_phone);
-        cardStack.Children.Add(_nameGroup);
-
-        // Email
-        _emailLabel.FontSize = 11.5;
-        _emailLabel.Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204));
-        _emailLabel.Margin = new Thickness(2, 0, 2, 5);
-        cardStack.Children.Add(_emailLabel);
-        StyleInputBox(_email);
-        cardStack.Children.Add(_email);
-
-        // Password
-        _passwordLabel.FontSize = 11.5;
-        _passwordLabel.Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204));
-        _passwordLabel.Margin = new Thickness(2, 0, 2, 5);
-        cardStack.Children.Add(_passwordLabel);
-        StylePasswordBox(_password);
-        cardStack.Children.Add(_password);
-
-        // Optional Activation Code
-        _codeLabel.FontSize = 11.5;
-        _codeLabel.Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204));
-        _codeLabel.Margin = new Thickness(2, 0, 2, 5);
-        cardStack.Children.Add(_codeLabel);
-        StyleInputBox(_activationCode);
-        _activationCode.FontFamily = new FontFamily("Consolas");
-        cardStack.Children.Add(_activationCode);
-
-        // Status / Error
-        _status.Foreground = new SolidColorBrush(Color.FromRgb(255, 138, 150));
-        _status.FontSize = 11.5;
-        _status.TextWrapping = TextWrapping.Wrap;
-        _status.Margin = new Thickness(2, 0, 2, 10);
-        _status.Visibility = Visibility.Collapsed;
-        cardStack.Children.Add(_status);
-
-        // Primary violet gradient button
-        _submit.IsDefault = true;
-        _submit.Height = 40;
-        _submit.FontSize = 13.5;
-        _submit.FontWeight = FontWeights.SemiBold;
-        _submit.Foreground = Brushes.White;
-        _submit.BorderThickness = new Thickness(0);
-        _submit.Cursor = Cursors.Hand;
-        _submit.Margin = new Thickness(0, 2, 0, 10);
-        _submit.Background = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0.5),
-            EndPoint = new Point(1, 0.5),
-            GradientStops = new GradientStopCollection
-            {
-                new(Color.FromRgb(124, 58, 237), 0.0),
-                new(Color.FromRgb(168, 85, 247), 1.0),
-            },
-        };
-        _submit.Template = CreateRoundedButtonTemplate(10);
-        _submit.Click += async (_, _) => await SubmitAsync();
-        cardStack.Children.Add(_submit);
-
-        // Secondary link to pay $3 via FIB on syncrobyt.com
-        _payLink.HorizontalAlignment = HorizontalAlignment.Center;
-        _payLink.Padding = new Thickness(6, 2, 6, 2);
-        _payLink.BorderThickness = new Thickness(0);
-        _payLink.Background = Brushes.Transparent;
-        _payLink.Foreground = new SolidColorBrush(Color.FromRgb(196, 165, 255));
-        _payLink.FontSize = 11.5;
-        _payLink.Cursor = Cursors.Hand;
-        _payLink.Margin = new Thickness(0, 0, 0, 8);
-        _payLink.Click += (_, _) => OpenWebsite(_isSignUpMode ? SignUpTabUrl : CheckoutTabUrl);
-        cardStack.Children.Add(_payLink);
-
-        _serverLabel.FontSize = 11;
-        _serverLabel.Foreground = new SolidColorBrush(Color.FromRgb(136, 134, 158));
-        _serverLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        cardStack.Children.Add(_serverLabel);
-
-        _card.Child = cardStack;
-        rootGrid.Children.Add(_card);
-        Content = rootGrid;
 
         ApplyLanguage(Lang.En);
         SetMode(signUp: false);
+
         var notice = !string.IsNullOrWhiteSpace(LastSignOutReason)
             ? LastSignOutReason
             : ConsumeSignOutNotice();
@@ -666,153 +536,543 @@ sealed class SignInWindow : Window
             SetStatus(notice, isError: true);
             LastSignOutReason = null;
         }
-        Loaded += (_, _) => _email.Focus();
     }
 
-    static StackPanel BuildBrandRow(double iconSize, double fontSize)
+    UIElement BuildLayout()
+    {
+        var clip = new RectangleGeometry(new Rect(0, 0, _winW, _winH), Radius, Radius);
+        clip.Freeze();
+        var root = new Grid { Clip = clip, ClipToBounds = true };
+
+        // Deep dark gradient backdrop with centered violet ambient aura
+        var backdropBrush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 1),
+            GradientStops = new GradientStopCollection
+            {
+                new(Color.FromArgb(252, 0x0A, 0x08, 0x12), 0.0),
+                new(Color.FromArgb(252, 0x13, 0x0D, 0x24), 0.52),
+                new(Color.FromArgb(252, 0x08, 0x0A, 0x13), 1.0),
+            },
+        };
+        backdropBrush.Freeze();
+        root.Children.Add(new Border { CornerRadius = new CornerRadius(Radius), Background = backdropBrush });
+        root.Children.Add(BuildAmbientLights());
+        root.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(Radius),
+            BorderThickness = new Thickness(1),
+            BorderBrush = B(36, 255, 255, 255),
+            IsHitTestVisible = false,
+        });
+
+        var shell = new DockPanel { Margin = new Thickness(22, 16, 22, 18) };
+
+        // Top-right bar: Brand mark + Language switcher (EN / کوردی / عربي) + close button
+        var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8), Background = Brushes.Transparent };
+        topBar.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left)
+            {
+                try { DragMove(); } catch { }
+            }
+        };
+
+        var topRight = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+
+        var brandAndLang = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 4, 6, 4),
+        };
+        brandAndLang.Children.Add(BuildBrandMark());
+        brandAndLang.Children.Add(new Border
+        {
+            Width = 1,
+            Height = 18,
+            Margin = new Thickness(12, 0, 10, 0),
+            Background = B(34, 255, 255, 255),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        brandAndLang.Children.Add(BuildLangBar());
+
+        var headerPill = Surface(12, 0.06, brandAndLang);
+        headerPill.Margin = new Thickness(0, 0, 10, 0);
+        headerPill.VerticalAlignment = VerticalAlignment.Center;
+        topRight.Children.Add(headerPill);
+        topRight.Children.Add(MakeCloseButton());
+
+        DockPanel.SetDock(topRight, Dock.Right);
+        topBar.Children.Add(topRight);
+        DockPanel.SetDock(topBar, Dock.Top);
+        shell.Children.Add(topBar);
+
+        // Footer docked at bottom of backdrop: Server: syncrobyt.com
+        var serverRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 10, 0, 0),
+        };
+        serverRow.Children.Add(new Ellipse
+        {
+            Width = 6,
+            Height = 6,
+            Fill = B(Accent),
+            Margin = new Thickness(0, 1, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        _serverLabel.FontSize = 11.5;
+        _serverLabel.Foreground = B(Muted);
+        _serverLabel.FontFamily = UiFont;
+        _serverLabel.VerticalAlignment = VerticalAlignment.Center;
+        serverRow.Children.Add(_serverLabel);
+        DockPanel.SetDock(serverRow, Dock.Bottom);
+        shell.Children.Add(serverRow);
+
+        // Centered dark glass card
+        var cardInner = new StackPanel { Margin = new Thickness(24, 18, 24, 16) };
+
+        _welcomeText.FontSize = 20;
+        _welcomeText.FontWeight = FontWeights.SemiBold;
+        _welcomeText.Foreground = B(Ink);
+        _welcomeText.FontFamily = UiFont;
+        _welcomeText.Margin = new Thickness(0, 0, 0, 2);
+        cardInner.Children.Add(_welcomeText);
+
+        _subtitleText.FontSize = 12;
+        _subtitleText.Foreground = B(Muted);
+        _subtitleText.FontFamily = UiFont;
+        _subtitleText.TextWrapping = TextWrapping.Wrap;
+        _subtitleText.Margin = new Thickness(0, 0, 0, 12);
+        cardInner.Children.Add(_subtitleText);
+
+        // Segmented pill switcher: Sign in | Create account
+        var tabGrid = new Grid { Margin = new Thickness(4) };
+        tabGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        tabGrid.ColumnDefinitions.Add(new ColumnDefinition());
+
+        SetupTabPill(_signInTabBorder, _signInTabLabel, () => SetMode(signUp: false));
+        SetupTabPill(_signUpTabBorder, _signUpTabLabel, () => SetMode(signUp: true));
+        Grid.SetColumn(_signInTabBorder, 0);
+        Grid.SetColumn(_signUpTabBorder, 1);
+        tabGrid.Children.Add(_signInTabBorder);
+        tabGrid.Children.Add(_signUpTabBorder);
+
+        var tabSurface = Surface(12, 0.06, tabGrid);
+        tabSurface.Margin = new Thickness(0, 0, 0, 12);
+        cardInner.Children.Add(tabSurface);
+
+        // Create account extra fields: Full Name & Iraqi Phone Number (FIB)
+        _fullNameLabel.FontSize = 11.5;
+        _fullNameLabel.Foreground = B(Muted);
+        _fullNameLabel.FontFamily = UiFont;
+        _fullNameLabel.Margin = new Thickness(2, 0, 2, 4);
+        _nameGroup.Children.Add(_fullNameLabel);
+        _nameGroup.Children.Add(WrapInputBox(_fullName, isMono: false, forceLtr: false));
+
+        _phoneLabel.FontSize = 11.5;
+        _phoneLabel.Foreground = B(Muted);
+        _phoneLabel.FontFamily = UiFont;
+        _phoneLabel.Margin = new Thickness(2, 0, 2, 4);
+        _nameGroup.Children.Add(_phoneLabel);
+        _nameGroup.Children.Add(WrapInputBox(_phone, isMono: false, forceLtr: true));
+        cardInner.Children.Add(_nameGroup);
+
+        // Email
+        _emailLabel.FontSize = 11.5;
+        _emailLabel.Foreground = B(Muted);
+        _emailLabel.FontFamily = UiFont;
+        _emailLabel.Margin = new Thickness(2, 0, 2, 4);
+        cardInner.Children.Add(_emailLabel);
+        cardInner.Children.Add(WrapInputBox(_email, isMono: false, forceLtr: true));
+
+        // Password
+        _passwordLabel.FontSize = 11.5;
+        _passwordLabel.Foreground = B(Muted);
+        _passwordLabel.FontFamily = UiFont;
+        _passwordLabel.Margin = new Thickness(2, 0, 2, 4);
+        cardInner.Children.Add(_passwordLabel);
+        cardInner.Children.Add(WrapPasswordBox(_password));
+
+        // Activation Key (required in BOTH Sign in and Create account)
+        var codeHeader = new DockPanel { Margin = new Thickness(2, 0, 0, 4) };
+        var pasteBtn = MakePasteButton();
+        DockPanel.SetDock(pasteBtn, Dock.Right);
+        codeHeader.Children.Add(pasteBtn);
+        _codeLabel.FontSize = 11.5;
+        _codeLabel.Foreground = B(Muted);
+        _codeLabel.FontFamily = UiFont;
+        _codeLabel.VerticalAlignment = VerticalAlignment.Center;
+        codeHeader.Children.Add(_codeLabel);
+        _codeGroup.Children.Add(codeHeader);
+
+        _activationCode.CharacterCasing = CharacterCasing.Upper;
+        _codeGroup.Children.Add(WrapInputBox(_activationCode, isMono: true, forceLtr: true));
+        cardInner.Children.Add(_codeGroup);
+
+        // Status / Error banner
+        _status.FontSize = 11.5;
+        _status.FontFamily = UiFont;
+        _status.TextWrapping = TextWrapping.Wrap;
+        _statusBox.CornerRadius = new CornerRadius(10);
+        _statusBox.BorderThickness = new Thickness(1);
+        _statusBox.Padding = new Thickness(11, 7, 11, 7);
+        _statusBox.Margin = new Thickness(0, 2, 0, 9);
+        _statusBox.Child = _status;
+        _statusBox.Visibility = Visibility.Collapsed;
+        cardInner.Children.Add(_statusBox);
+
+        // Primary CTA button
+        _submit.IsDefault = true;
+        _submit.Height = 40;
+        _submit.FontSize = 13.5;
+        _submit.FontWeight = FontWeights.SemiBold;
+        _submit.FontFamily = UiFont;
+        _submit.Foreground = Brushes.White;
+        _submit.BorderThickness = new Thickness(1);
+        _submit.BorderBrush = B(120, 255, 255, 255);
+        _submit.Cursor = Cursors.Hand;
+        _submit.Margin = new Thickness(0, 2, 0, 8);
+        var ctaBg = new LinearGradientBrush(Color.FromRgb(0x93, 0x55, 0xFF), AccentDeep, 90);
+        ctaBg.Freeze();
+        _submit.Background = ctaBg;
+        _submit.Effect = new DropShadowEffect { Color = AccentDeep, BlurRadius = 18, ShadowDepth = 0, Opacity = 0.45 };
+        _submit.Template = CreatePrimaryButtonTemplate(12);
+        _submit.Click += async (_, _) => await SubmitAsync();
+        cardInner.Children.Add(_submit);
+
+        // Link button to https://syncrobyt.com/#checkout ($3 via FIB, up to 24h admin activation)
+        _payLinkText.FontSize = 11.5;
+        _payLinkText.FontFamily = UiFont;
+        _payLinkText.Foreground = B(Accent);
+        _payLinkText.TextWrapping = TextWrapping.Wrap;
+        _payLinkText.TextAlignment = TextAlignment.Center;
+
+        _payLink.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _payLink.Padding = new Thickness(6, 3, 6, 3);
+        _payLink.BorderThickness = new Thickness(0);
+        _payLink.Background = Brushes.Transparent;
+        _payLink.Cursor = Cursors.Hand;
+        _payLink.Content = _payLinkText;
+        _payLink.Template = CreateLinkButtonTemplate();
+        _payLink.Click += (_, _) => OpenWebsite(CheckoutTabUrl);
+        cardInner.Children.Add(_payLink);
+
+        var cardScroll = new ScrollViewer
+        {
+            Content = cardInner,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+
+        var cardGrid = new Grid
+        {
+            Width = Math.Min(456, _winW - 44),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            MaxHeight = Math.Max(420, _winH - 104),
+        };
+        cardGrid.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(20),
+            Background = B(210, 0x11, 0x10, 0x1A),
+            Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 32, ShadowDepth = 8, Opacity = 0.55 },
+        });
+        cardGrid.Children.Add(Surface(20, 0.065, cardScroll, raised: true));
+
+        _cardHost.HorizontalAlignment = HorizontalAlignment.Center;
+        _cardHost.VerticalAlignment = VerticalAlignment.Center;
+        _cardHost.Children.Add(cardGrid);
+        shell.Children.Add(_cardHost);
+
+        root.Children.Add(shell);
+
+        // Allow dragging from backdrop outside card
+        root.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left && e.GetPosition(this).Y < 70)
+            {
+                try { DragMove(); } catch { }
+            }
+        };
+
+        return root;
+    }
+
+    static UIElement BuildAmbientLights()
+    {
+        var g = new Grid { IsHitTestVisible = false, ClipToBounds = true };
+        var centerAura = new Ellipse
+        {
+            Width = 560,
+            Height = 460,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Fill = new RadialGradientBrush(
+                Color.FromArgb(62, AccentDeep.R, AccentDeep.G, AccentDeep.B),
+                Color.FromArgb(0, AccentDeep.R, AccentDeep.G, AccentDeep.B)),
+        };
+        var topGlow = new Ellipse
+        {
+            Width = 400,
+            Height = 300,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -140, -100, 0),
+            Fill = new RadialGradientBrush(
+                Color.FromArgb(44, Accent.R, Accent.G, Accent.B),
+                Color.FromArgb(0, Accent.R, Accent.G, Accent.B)),
+        };
+        var botGlow = new Ellipse
+        {
+            Width = 360,
+            Height = 280,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(-110, 0, 0, -120),
+            Fill = new RadialGradientBrush(
+                Color.FromArgb(30, AccentDeep.R, AccentDeep.G, AccentDeep.B),
+                Color.FromArgb(0, AccentDeep.R, AccentDeep.G, AccentDeep.B)),
+        };
+        g.Children.Add(centerAura);
+        g.Children.Add(topGlow);
+        g.Children.Add(botGlow);
+        return g;
+    }
+
+    static StackPanel BuildBrandMark()
+    {
+        var brand = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var img = new Image
+        {
+            Source = LoadPng("mark-white.png"),
+            Height = 14,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        var tile = new Border
+        {
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(8),
+            Margin = new Thickness(0, 0, 8, 0),
+            Child = img,
+            BorderThickness = new Thickness(1),
+            Background = new LinearGradientBrush(Color.FromRgb(0x9D, 0x6B, 0xFF), Color.FromRgb(0x4C, 0x1D, 0x95), 55),
+            BorderBrush = new LinearGradientBrush(Color.FromArgb(140, 255, 255, 255), Color.FromArgb(20, 255, 255, 255), 90),
+        };
+        brand.Children.Add(tile);
+
+        var name = new TextBlock
+        {
+            FontSize = 14.5,
+            FontWeight = FontWeights.SemiBold,
+            FontFamily = UiFont,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        name.Inlines.Add(new System.Windows.Documents.Run("Syncro") { Foreground = B(Ink) });
+        name.Inlines.Add(new System.Windows.Documents.Run("Byt") { Foreground = B(Accent) });
+        brand.Children.Add(name);
+        return brand;
+    }
+
+    static BitmapImage? LoadPng(string name)
+    {
+        try
+        {
+            var b = new BitmapImage();
+            b.BeginInit();
+            b.UriSource = new Uri("pack://application:,,,/Assets/" + name);
+            b.CacheOption = BitmapCacheOption.OnLoad;
+            b.EndInit();
+            b.Freeze();
+            return b;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    UIElement BuildLangBar()
     {
         var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
         };
-
-        try
-        {
-            var img = new Image
-            {
-                Width = iconSize,
-                Height = iconSize,
-                Margin = new Thickness(0, 0, 8, 0),
-                Source = new BitmapImage(new Uri("pack://application:,,,/Assets/mark-white.png")),
-            };
-            row.Children.Add(img);
-        }
-        catch { }
-
-        var name = new TextBlock
-        {
-            FontSize = fontSize,
-            FontWeight = FontWeights.Bold,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        name.Inlines.Add(new System.Windows.Documents.Run("Syncro") { Foreground = Brushes.White });
-        name.Inlines.Add(new System.Windows.Documents.Run("Byt")
-        {
-            Foreground = new SolidColorBrush(Color.FromRgb(192, 132, 252)),
-        });
-        row.Children.Add(name);
+        row.Children.Add(MakeLangChip(Lang.En, "EN"));
+        row.Children.Add(MakeLangChip(Lang.Ku, "کوردی"));
+        row.Children.Add(MakeLangChip(Lang.Ar, "عربي"));
         return row;
     }
 
-    Button MakeLangButton(Lang lang, string label)
+    Border MakeLangChip(Lang lang, string label)
     {
-        var btn = new Button
+        var tb = new TextBlock
         {
-            Content = label,
+            Text = label,
             FontSize = 10.5,
             FontWeight = FontWeights.SemiBold,
-            Padding = new Thickness(8, 4, 8, 4),
-            Margin = new Thickness(2, 0, 2, 0),
-            BorderThickness = new Thickness(0),
-            Foreground = Brushes.White,
-            Cursor = Cursors.Hand,
-            Template = CreateRoundedButtonTemplate(8),
+            FontFamily = UiFont,
+            Foreground = B(Muted),
+            VerticalAlignment = VerticalAlignment.Center,
         };
-        btn.Click += (_, _) => ApplyLanguage(lang);
-        _langButtons[lang] = btn;
-        return btn;
-    }
-
-    void ApplyLanguage(Lang lang)
-    {
-        _lang = lang;
-        var c = Copy[lang];
-        Title = c.WindowTitle;
-        _card.FlowDirection = c.Dir;
-        _welcomeText.Text = c.Welcome;
-        _subtitleText.Text = c.Subtitle;
-        _signInTab.Content = c.SignInTab;
-        _signUpTab.Content = c.SignUpTab;
-        _fullNameLabel.Text = c.FullNameLabel;
-        _phoneLabel.Text = c.PhoneLabel;
-        _emailLabel.Text = c.EmailLabel;
-        _passwordLabel.Text = c.PasswordLabel;
-        _codeLabel.Text = c.CodeLabel;
-        _payLink.Content = c.PayLink;
-        _serverLabel.Text = c.ServerLabel;
-        _submit.Content = _isSignUpMode ? c.SubmitSignUp : c.SubmitSignIn;
-
-        foreach (var kv in _langButtons)
+        var b = new Border
         {
-            kv.Value.Background = kv.Key == lang
-                ? new SolidColorBrush(Color.FromRgb(124, 58, 237))
-                : new SolidColorBrush(Color.FromArgb(40, 255, 255, 255));
-        }
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(7, 4, 7, 4),
+            Margin = new Thickness(1, 0, 1, 0),
+            Cursor = Cursors.Hand,
+            Background = Brushes.Transparent,
+            Child = tb,
+        };
+        b.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        b.MouseLeftButtonUp += (_, e) => { e.Handled = true; ApplyLanguage(lang); };
+        _langButtons[lang] = (b, tb);
+        return b;
     }
 
-    void SetMode(bool signUp)
+    UIElement MakeCloseButton()
     {
-        _isSignUpMode = signUp;
-        _nameGroup.Visibility = signUp ? Visibility.Visible : Visibility.Collapsed;
-        var c = Copy[_lang];
-        _submit.Content = signUp ? c.SubmitSignUp : c.SubmitSignIn;
-        SetStatus("", isError: true);
-
-        var activeBg = new SolidColorBrush(Color.FromArgb(215, 91, 45, 168));
-        var inactiveBg = Brushes.Transparent;
-        _signInTab.Background = signUp ? inactiveBg : activeBg;
-        _signInTab.Foreground = signUp ? new SolidColorBrush(Color.FromRgb(176, 174, 196)) : Brushes.White;
-        _signUpTab.Background = signUp ? activeBg : inactiveBg;
-        _signUpTab.Foreground = signUp ? Brushes.White : new SolidColorBrush(Color.FromRgb(176, 174, 196));
+        var g = Icon('\uE8BB', 10.5, Muted);
+        g.HorizontalAlignment = HorizontalAlignment.Center;
+        var hover = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            Background = B(200, 0xE8, 0x11, 0x23),
+            Opacity = 0,
+        };
+        var s = Surface(10, 0.06, null);
+        s.Children.Add(hover);
+        s.Children.Add(g);
+        s.Width = 30;
+        s.Height = 30;
+        s.Cursor = Cursors.Hand;
+        s.VerticalAlignment = VerticalAlignment.Center;
+        s.MouseEnter += (_, _) => { hover.Opacity = 1; g.Foreground = Brushes.White; };
+        s.MouseLeave += (_, _) => { hover.Opacity = 0; g.Foreground = B(Muted); };
+        s.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        s.MouseLeftButtonUp += (_, e) => { e.Handled = true; DialogResult = false; Close(); };
+        return s;
     }
 
-    void SetStatus(string text, bool isError)
+    UIElement MakePasteButton()
     {
-        _status.Text = text;
-        _status.Foreground = isError
-            ? new SolidColorBrush(Color.FromRgb(255, 138, 150))
-            : new SolidColorBrush(Color.FromRgb(216, 180, 254));
-        _status.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+        _pasteLabel.FontSize = 10.5;
+        _pasteLabel.FontFamily = UiFont;
+        _pasteLabel.Foreground = B(Ink);
+        _pasteLabel.Margin = new Thickness(9, 2, 9, 3);
+        var s = Surface(8, 0.09, _pasteLabel);
+        s.Cursor = Cursors.Hand;
+        s.MouseEnter += (_, _) => s.Opacity = 0.8;
+        s.MouseLeave += (_, _) => s.Opacity = 1;
+        s.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        s.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            try
+            {
+                if (Clipboard.ContainsText())
+                {
+                    _activationCode.Text = Clipboard.GetText().Trim().ToUpperInvariant();
+                    SetStatus(Copy[_lang].PastedMsg, isError: false);
+                    _activationCode.Focus();
+                    _activationCode.CaretIndex = _activationCode.Text.Length;
+                }
+            }
+            catch { }
+        };
+        return s;
     }
 
-    static void StylePillTab(Button btn)
+    static void SetupTabPill(Border border, TextBlock label, Action onClick)
     {
-        btn.Height = 32;
-        btn.FontSize = 12;
-        btn.FontWeight = FontWeights.SemiBold;
-        btn.BorderThickness = new Thickness(0);
-        btn.Cursor = Cursors.Hand;
-        btn.Template = CreateRoundedButtonTemplate(8);
+        label.FontSize = 12.5;
+        label.FontWeight = FontWeights.SemiBold;
+        label.FontFamily = UiFont;
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Center;
+
+        border.Height = 30;
+        border.CornerRadius = new CornerRadius(8);
+        border.BorderThickness = new Thickness(1);
+        border.Cursor = Cursors.Hand;
+        border.Child = label;
+        border.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        border.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
     }
 
-    static void StyleInputBox(TextBox box)
+    static Border WrapInputBox(TextBox box, bool isMono, bool forceLtr)
     {
-        box.Height = 36;
-        box.Padding = new Thickness(10, 7, 10, 7);
-        box.Margin = new Thickness(0, 0, 0, 12);
-        box.Foreground = Brushes.White;
-        box.CaretBrush = Brushes.White;
-        box.Background = new SolidColorBrush(Color.FromArgb(145, 34, 32, 48));
-        box.BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
-        box.BorderThickness = new Thickness(1);
+        box.FontFamily = isMono ? new FontFamily("Consolas") : UiFont;
+        box.FontSize = isMono ? 13 : 12.5;
+        box.Foreground = B(Ink);
+        box.CaretBrush = B(Ink);
+        box.Background = Brushes.Transparent;
+        box.BorderThickness = new Thickness(0);
+        box.FocusVisualStyle = null;
         box.VerticalContentAlignment = VerticalAlignment.Center;
+        box.Height = 28;
+        if (forceLtr) box.FlowDirection = FlowDirection.LeftToRight;
+
+        var wrap = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(11, 2, 11, 2),
+            Margin = new Thickness(0, 0, 0, 8),
+            Background = B(255, 0x15, 0x15, 0x1C),
+            BorderBrush = B(46, 255, 255, 255),
+            Child = box,
+        };
+        box.GotKeyboardFocus += (_, _) => wrap.BorderBrush = B(210, Accent.R, Accent.G, Accent.B);
+        box.LostKeyboardFocus += (_, _) => wrap.BorderBrush = B(46, 255, 255, 255);
+        return wrap;
     }
 
-    static void StylePasswordBox(PasswordBox box)
+    static Border WrapPasswordBox(PasswordBox box)
     {
-        box.Height = 36;
-        box.Padding = new Thickness(10, 7, 10, 7);
-        box.Margin = new Thickness(0, 0, 0, 12);
-        box.Foreground = Brushes.White;
-        box.CaretBrush = Brushes.White;
-        box.Background = new SolidColorBrush(Color.FromArgb(145, 34, 32, 48));
-        box.BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
-        box.BorderThickness = new Thickness(1);
+        box.FontFamily = UiFont;
+        box.FontSize = 12.5;
+        box.Foreground = B(Ink);
+        box.CaretBrush = B(Ink);
+        box.Background = Brushes.Transparent;
+        box.BorderThickness = new Thickness(0);
+        box.FocusVisualStyle = null;
         box.VerticalContentAlignment = VerticalAlignment.Center;
+        box.Height = 28;
+        box.FlowDirection = FlowDirection.LeftToRight;
+
+        var wrap = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(11, 2, 11, 2),
+            Margin = new Thickness(0, 0, 0, 8),
+            Background = B(255, 0x15, 0x15, 0x1C),
+            BorderBrush = B(46, 255, 255, 255),
+            Child = box,
+        };
+        box.GotKeyboardFocus += (_, _) => wrap.BorderBrush = B(210, Accent.R, Accent.G, Accent.B);
+        box.LostKeyboardFocus += (_, _) => wrap.BorderBrush = B(46, 255, 255, 255);
+        return wrap;
     }
 
-    static ControlTemplate CreateRoundedButtonTemplate(double radius)
+    static ControlTemplate CreatePrimaryButtonTemplate(double radius)
     {
         var tpl = new ControlTemplate(typeof(Button));
         var border = new FrameworkElementFactory(typeof(Border));
@@ -829,6 +1089,98 @@ sealed class SignInWindow : Window
         return tpl;
     }
 
+    static ControlTemplate CreateLinkButtonTemplate()
+    {
+        var tpl = new ControlTemplate(typeof(Button));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        tpl.VisualTree = presenter;
+        return tpl;
+    }
+
+    void ApplyLanguage(Lang lang)
+    {
+        _lang = lang;
+        var c = Copy[lang];
+        Title = c.WindowTitle;
+        _cardHost.FlowDirection = c.Dir;
+        _welcomeText.Text = _isSignUpMode ? c.WelcomeSignUp : c.Welcome;
+        _subtitleText.Text = _isSignUpMode ? c.SubtitleSignUp : c.Subtitle;
+        _signInTabLabel.Text = c.SignInTab;
+        _signUpTabLabel.Text = c.SignUpTab;
+        _fullNameLabel.Text = c.FullNameLabel;
+        _phoneLabel.Text = c.PhoneLabel;
+        _emailLabel.Text = c.EmailLabel;
+        _passwordLabel.Text = _isSignUpMode ? c.PasswordSignUpLabel : c.PasswordLabel;
+        _codeLabel.Text = c.CodeLabel;
+        _pasteLabel.Text = c.PasteBtn;
+        _payLinkText.Text = c.PayLink;
+        _serverLabel.Text = c.ServerLabel;
+        if (!_busy)
+            _submit.Content = _isSignUpMode ? c.SubmitSignUp : c.SubmitSignIn;
+
+        foreach (var kv in _langButtons)
+        {
+            bool active = kv.Key == lang;
+            kv.Value.border.Background = active ? B(160, AccentDeep.R, AccentDeep.G, AccentDeep.B) : Brushes.Transparent;
+            kv.Value.label.Foreground = active ? B(Ink) : B(Muted);
+        }
+    }
+
+    void SetMode(bool signUp)
+    {
+        _isSignUpMode = signUp;
+        _nameGroup.Visibility = signUp ? Visibility.Visible : Visibility.Collapsed;
+        _codeGroup.Visibility = Visibility.Visible;
+
+        var c = Copy[_lang];
+        _welcomeText.Text = signUp ? c.WelcomeSignUp : c.Welcome;
+        _subtitleText.Text = signUp ? c.SubtitleSignUp : c.Subtitle;
+        _passwordLabel.Text = signUp ? c.PasswordSignUpLabel : c.PasswordLabel;
+        if (!_busy)
+            _submit.Content = signUp ? c.SubmitSignUp : c.SubmitSignIn;
+        SetStatus("", isError: true);
+
+        var activeBg = new LinearGradientBrush(
+            Color.FromArgb(145, AccentDeep.R, AccentDeep.G, AccentDeep.B),
+            Color.FromArgb(85, AccentDeep.R, AccentDeep.G, AccentDeep.B), 90);
+        activeBg.Freeze();
+        var activeRim = B(145, Accent.R, Accent.G, Accent.B);
+
+        _signInTabBorder.Background = signUp ? Brushes.Transparent : activeBg;
+        _signInTabBorder.BorderBrush = signUp ? Brushes.Transparent : activeRim;
+        _signInTabLabel.Foreground = signUp ? B(Muted) : B(Ink);
+
+        _signUpTabBorder.Background = signUp ? activeBg : Brushes.Transparent;
+        _signUpTabBorder.BorderBrush = signUp ? activeRim : Brushes.Transparent;
+        _signUpTabLabel.Foreground = signUp ? B(Ink) : B(Muted);
+    }
+
+    void SetStatus(string text, bool isError)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            _status.Text = "";
+            _statusBox.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _status.Text = text;
+        if (isError)
+        {
+            _status.Foreground = B(Color.FromRgb(0xFF, 0x8F, 0x9B));
+            _statusBox.Background = B(38, 0xF4, 0x3F, 0x5E);
+            _statusBox.BorderBrush = B(90, 0xF4, 0x3F, 0x5E);
+        }
+        else
+        {
+            _status.Foreground = B(Accent);
+            _statusBox.Background = B(36, AccentDeep.R, AccentDeep.G, AccentDeep.B);
+            _statusBox.BorderBrush = B(95, Accent.R, Accent.G, Accent.B);
+        }
+        _statusBox.Visibility = Visibility.Visible;
+    }
+
     void TrySetWindowIcon()
     {
         try
@@ -837,20 +1189,6 @@ sealed class SignInWindow : Window
         }
         catch { }
     }
-
-    void ApplyDarkTitleBar()
-    {
-        try
-        {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            int dark = 1;
-            _ = DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
-        }
-        catch { }
-    }
-
-    [DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     void OpenWebsite(string url)
     {
@@ -868,8 +1206,24 @@ sealed class SignInWindow : Window
         }
     }
 
+    static int CountPhoneDigits(string raw)
+    {
+        int count = 0;
+        foreach (char ch in raw)
+        {
+            if ((ch >= '0' && ch <= '9') ||
+                (ch >= '\u0660' && ch <= '\u0669') ||
+                (ch >= '\u06F0' && ch <= '\u06F9'))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
     async Task SubmitAsync()
     {
+        if (_busy) return;
         var c = Copy[_lang];
         var fullName = _fullName.Text.Trim();
         var phone = _phone.Text.Trim();
@@ -877,12 +1231,11 @@ sealed class SignInWindow : Window
         var password = _password.Password;
         var activationKey = _activationCode.Text.Trim().ToUpperInvariant();
 
-        // If already signed in during this dialog session and just submitting the activation key:
+        // Reuse the token from an earlier login/register in this dialog session when completing activation.
         bool reuseSignedInToken =
-            !_isSignUpMode &&
             !string.IsNullOrWhiteSpace(_signedInToken) &&
             string.Equals(_signedInEmail, email, StringComparison.OrdinalIgnoreCase) &&
-            password.Length == 0;
+            (password.Length == 0 || string.Equals(_signedInPassword, password, StringComparison.Ordinal));
 
         if (!reuseSignedInToken)
         {
@@ -892,7 +1245,7 @@ sealed class SignInWindow : Window
                 _fullName.Focus();
                 return;
             }
-            if (_isSignUpMode && phone.Length < 10)
+            if (_isSignUpMode && CountPhoneDigits(phone) < 10)
             {
                 SetStatus(c.ErrPhone, isError: true);
                 _phone.Focus();
@@ -901,6 +1254,8 @@ sealed class SignInWindow : Window
             if (email.Length == 0 || password.Length == 0)
             {
                 SetStatus(c.ErrEmailPw, isError: true);
+                if (email.Length == 0) _email.Focus();
+                else _password.Focus();
                 return;
             }
             if (_isSignUpMode && password.Length < 6)
@@ -911,51 +1266,38 @@ sealed class SignInWindow : Window
             }
         }
 
-        SetStatus("", isError: true);
+        _busy = true;
         _submit.IsEnabled = false;
+        _submit.Opacity = 0.72;
+        _submit.Content = c.Working;
+        SetStatus("", isError: true);
+
         try
         {
             string token = _signedInToken ?? "";
-            bool accountHasServerLicense = false;
+            string sessionEmail = _signedInEmail ?? email;
+            bool accountHasServerLicense = _signedInHasLicense;
 
             if (!reuseSignedInToken)
             {
-                var payload = _isSignUpMode
-                    ? JsonSerializer.Serialize(new { fullName, email, phone, password })
-                    : JsonSerializer.Serialize(new { email, password });
-
-                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                using var response = await Client.PostAsync(_isSignUpMode ? RegisterUrl : LoginUrl, content);
-                var responseBody = await response.Content.ReadAsStringAsync();
-
-                using var document = JsonDocument.Parse(responseBody);
-                var root = document.RootElement;
-                var succeeded =
-                    root.ValueKind == JsonValueKind.Object &&
-                    root.TryGetProperty("ok", out var ok) &&
-                    ok.ValueKind == JsonValueKind.True;
-
-                if (!response.IsSuccessStatusCode || !succeeded)
+                var auth = await AuthenticateAsync(_isSignUpMode, fullName, phone, email, password);
+                if (!auth.ok)
                 {
-                    SetStatus(ReadError(root, "Authentication failed. Check your details and try again."), isError: true);
+                    SetStatus(auth.error, isError: true);
                     return;
                 }
 
-                token =
-                    root.TryGetProperty("token", out var tokenProp) &&
-                    tokenProp.ValueKind == JsonValueKind.String
-                        ? tokenProp.GetString() ?? ""
-                        : "";
-                accountHasServerLicense = TryReadActiveKey(root, out _);
+                token = auth.token;
+                sessionEmail = auth.email;
+                accountHasServerLicense = auth.hasLicense;
                 _signedInToken = token;
-                _signedInEmail = email;
+                _signedInEmail = sessionEmail;
+                _signedInPassword = password;
+                _signedInHasLicense = accountHasServerLicense;
             }
 
             if (string.IsNullOrWhiteSpace(activationKey))
             {
-                SetMode(signUp: false);
-                _email.Text = email;
-                _password.Clear();
                 SetStatus(c.ErrNeedLicense, isError: false);
                 _activationCode.Focus();
                 if (!accountHasServerLicense)
@@ -966,83 +1308,196 @@ sealed class SignInWindow : Window
             }
 
             var activated = await ActivateKeyAsync(token, activationKey);
+
+            // If a reused token expired while the window stayed open and password is available, re-login once.
+            if (!activated.ok && activated.unauthorized && reuseSignedInToken && password.Length > 0)
+            {
+                var reAuth = await AuthenticateAsync(signUp: false, "", "", email, password);
+                if (reAuth.ok)
+                {
+                    token = reAuth.token;
+                    sessionEmail = reAuth.email;
+                    _signedInToken = token;
+                    _signedInEmail = sessionEmail;
+                    _signedInPassword = password;
+                    _signedInHasLicense = reAuth.hasLicense;
+                    activated = await ActivateKeyAsync(token, activationKey);
+                }
+                else
+                {
+                    _signedInToken = null;
+                    _signedInEmail = null;
+                    _signedInPassword = null;
+                }
+            }
+            else if (!activated.ok && activated.unauthorized)
+            {
+                _signedInToken = null;
+                _signedInEmail = null;
+                _signedInPassword = null;
+            }
+
             if (!activated.ok)
             {
-                SetMode(signUp: false);
-                _email.Text = email;
                 SetStatus(activated.error, isError: true);
                 _activationCode.Focus();
                 return;
             }
 
-            SaveSession(email, activated.token, activated.activationKey);
+            SaveSession(sessionEmail, activated.token, activated.activationKey);
             IsAccountLicensed = true;
             _password.Clear();
+            _signedInPassword = null;
+
+            string successMsg = activated.kickedPrevious
+                ? (!string.IsNullOrWhiteSpace(activated.previousDeviceName)
+                    ? string.Format(c.SignedInSuccessKickedNamed, activated.previousDeviceName)
+                    : c.SignedInSuccessKicked)
+                : c.SignedInSuccess;
+
+            _status.Text = successMsg;
+            _status.Foreground = B(Color.FromRgb(0xA7, 0xF3, 0xD0));
+            _statusBox.Background = B(34, 0x10, 0xB9, 0x81);
+            _statusBox.BorderBrush = B(90, 0x34, 0xD3, 0x99);
+            _statusBox.Visibility = Visibility.Visible;
+            await Task.Delay(500);
             DialogResult = true;
         }
         catch (HttpRequestException)
         {
-            SetStatus("Could not connect to SyncroByt. Check your internet connection and try again.", isError: true);
+            SetStatus("Internet connection required. Could not connect to syncrobyt.com.", isError: true);
         }
         catch (TaskCanceledException)
         {
-            SetStatus("Request timed out. Please try again.", isError: true);
+            SetStatus("Request timed out. Check your internet connection and try again.", isError: true);
         }
         catch (JsonException)
         {
             SetStatus("The authentication service returned an invalid response. Please try again later.", isError: true);
         }
+        catch (Exception ex)
+        {
+            Log.Write("SignIn submit error: " + ex.Message);
+            SetStatus("Sign in failed: " + ex.Message, isError: true);
+        }
         finally
         {
+            _busy = false;
             _submit.IsEnabled = true;
+            _submit.Opacity = 1;
+            _submit.Content = _isSignUpMode ? Copy[_lang].SubmitSignUp : Copy[_lang].SubmitSignIn;
         }
     }
 
-    internal static async Task<(bool ok, string token, string activationKey, bool kickedPrevious, string error)> ActivateKeyAsync(
+    static async Task<(bool ok, string token, string email, bool hasLicense, string error)> AuthenticateAsync(
+        bool signUp,
+        string fullName,
+        string phone,
+        string email,
+        string password)
+    {
+        var payloadObj = signUp
+            ? new JsonObject
+            {
+                ["fullName"] = fullName,
+                ["email"] = email,
+                ["phone"] = phone,
+                ["password"] = password,
+            }
+            : new JsonObject
+            {
+                ["email"] = email,
+                ["password"] = password,
+            };
+
+        using var content = new StringContent(payloadObj.ToJsonString(), Encoding.UTF8, "application/json");
+        using var response = await Client.PostAsync(signUp ? RegisterUrl : LoginUrl, content);
+        var responseBody = await response.Content.ReadAsStringAsync();
+
+        using var document = TryParseJson(responseBody);
+        if (document == null)
+        {
+            return (false, "", "", false, $"Authentication service returned an unexpected response (HTTP {(int)response.StatusCode}).");
+        }
+
+        var root = document.RootElement;
+        var succeeded =
+            root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty("ok", out var ok) &&
+            ok.ValueKind == JsonValueKind.True;
+
+        if (!response.IsSuccessStatusCode || !succeeded)
+        {
+            return (false, "", "", false, ReadError(root, "Authentication failed. Check your details and try again."));
+        }
+
+        var token = ReadJsonString(root, "token");
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return (false, "", "", false, "Authentication response did not include a session token.");
+        }
+
+        var resolvedEmail = ReadAccountEmail(root);
+        if (string.IsNullOrWhiteSpace(resolvedEmail)) resolvedEmail = email;
+        bool hasLicense = TryReadActiveKey(root, out _);
+        return (true, token, resolvedEmail, hasLicense, "");
+    }
+
+    internal static async Task<(bool ok, string token, string activationKey, bool kickedPrevious, string previousDeviceName, bool unauthorized, string error)> ActivateKeyAsync(
         string authToken,
         string activationKey)
     {
-        var payload = JsonSerializer.Serialize(new
+        var deviceId = GetDeviceId();
+        var deviceName = GetDeviceName();
+        var payload = new JsonObject
         {
-            activationKey = activationKey.Trim().ToUpperInvariant(),
-            deviceId = GetDeviceId(),
-            deviceName = GetDeviceName(),
-        });
+            ["activationKey"] = activationKey.Trim().ToUpperInvariant(),
+            ["deviceId"] = deviceId,
+            ["deviceName"] = deviceName,
+        }.ToJsonString();
+
         using var req = new HttpRequestMessage(HttpMethod.Post, ActivateUrl)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json"),
         };
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authToken);
-        req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
-        req.Headers.TryAddWithoutValidation("X-Device-Name", GetDeviceName());
+        req.Headers.TryAddWithoutValidation("X-Device-Id", deviceId);
+        req.Headers.TryAddWithoutValidation("X-Device-Name", deviceName);
 
         using var res = await Client.SendAsync(req);
         var body = await res.Content.ReadAsStringAsync();
-        using var doc = JsonDocument.Parse(body);
-        var root = doc.RootElement;
+        bool unauthorized = res.StatusCode == HttpStatusCode.Unauthorized;
 
+        using var doc = TryParseJson(body);
+        if (doc == null)
+        {
+            return (false, "", "", false, "", unauthorized, $"Activation service returned an unexpected response (HTTP {(int)res.StatusCode}).");
+        }
+
+        var root = doc.RootElement;
         var ok = root.ValueKind == JsonValueKind.Object &&
                  root.TryGetProperty("ok", out var okProp) &&
                  okProp.ValueKind == JsonValueKind.True;
-        var nextToken =
-            root.TryGetProperty("token", out var tokenProp) &&
-            tokenProp.ValueKind == JsonValueKind.String
-                ? tokenProp.GetString() ?? ""
-                : "";
-        var key =
-            root.TryGetProperty("activationKey", out var keyProp) &&
-            keyProp.ValueKind == JsonValueKind.String
-                ? keyProp.GetString() ?? ""
-                : "";
+        var nextToken = ReadJsonString(root, "token");
+        var key = ReadJsonString(root, "activationKey");
         var kickedPrevious =
+            root.ValueKind == JsonValueKind.Object &&
             root.TryGetProperty("kickedPreviousDevice", out var kickedProp) &&
             kickedProp.ValueKind == JsonValueKind.True;
+        var previousDeviceName = ReadJsonString(root, "previousDeviceName");
 
         if (!res.IsSuccessStatusCode || !ok || string.IsNullOrWhiteSpace(nextToken) || string.IsNullOrWhiteSpace(key))
         {
-            return (false, "", "", false, ReadError(root, "Invalid activation key. Please check your key and try again."));
+            return (false, "", "", false, "", unauthorized, ReadError(root, "Invalid activation key. Please check your key and try again."));
         }
-        return (true, nextToken, key, kickedPrevious, "");
+        return (true, nextToken, key, kickedPrevious, previousDeviceName, false, "");
+    }
+
+    static JsonDocument? TryParseJson(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return null;
+        try { return JsonDocument.Parse(body); }
+        catch (JsonException) { return null; }
     }
 
     static string ReadError(JsonElement root, string fallback)
@@ -1052,6 +1507,13 @@ sealed class SignInWindow : Window
                error.ValueKind == JsonValueKind.String
             ? error.GetString() ?? fallback
             : fallback;
+    }
+
+    static string ReadAccountEmail(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return "";
+        if (!root.TryGetProperty("account", out var account) || account.ValueKind != JsonValueKind.Object) return "";
+        return ReadJsonString(account, "email");
     }
 
     static bool TryReadActiveKey(JsonElement root, out string licenseKey)
@@ -1071,13 +1533,27 @@ sealed class SignInWindow : Window
         return licenseKey.Length > 0;
     }
 
+    static string ReadJsonString(JsonElement root, string prop)
+    {
+        return root.ValueKind == JsonValueKind.Object &&
+               root.TryGetProperty(prop, out var val) &&
+               val.ValueKind == JsonValueKind.String
+            ? val.GetString() ?? ""
+            : "";
+    }
+
     internal static (string email, string token, string licenseKey) ReadSavedSession()
     {
         try
         {
             if (!File.Exists(SessionPath)) return ("", "", "");
-            var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
-            return saved == null ? ("", "", "") : (saved.Email ?? "", saved.Token ?? "", saved.LicenseKey ?? "");
+            using var doc = JsonDocument.Parse(File.ReadAllText(SessionPath));
+            var root = doc.RootElement;
+            return (
+                ReadJsonString(root, "Email"),
+                ReadJsonString(root, "Token"),
+                ReadJsonString(root, "LicenseKey")
+            );
         }
         catch
         {
@@ -1095,15 +1571,15 @@ sealed class SignInWindow : Window
     {
         try
         {
-            var dir = Path.GetDirectoryName(SessionPath)!;
+            var dir = System.IO.Path.GetDirectoryName(SessionPath)!;
             Directory.CreateDirectory(dir);
-            var json = JsonSerializer.Serialize(new SavedSession
+            var json = new JsonObject
             {
-                Email = email,
-                Token = token,
-                LicenseKey = licenseKey,
-                VerifiedAtUtc = DateTime.UtcNow.ToString("o"),
-            });
+                ["Email"] = email,
+                ["Token"] = token,
+                ["LicenseKey"] = licenseKey,
+                ["VerifiedAtUtc"] = DateTime.UtcNow.ToString("o"),
+            }.ToJsonString();
             File.WriteAllText(SessionPath, json);
         }
         catch { }
@@ -1117,134 +1593,199 @@ sealed class SignInWindow : Window
 
 sealed class ActivationSettingsWindow : Window
 {
+    const int Wd = 476, Hd = 474, Radius = 22;
     readonly TextBlock _emailVal = new();
     readonly TextBlock _keyVal = new();
     readonly TextBox _newKeyBox = new();
     readonly TextBlock _status = new();
+    readonly Border _statusBox = new();
     readonly Button _applyBtn = new();
 
     public ActivationSettingsWindow(Action onSignOut)
     {
         Title = "Activation & Account · SyncroByt";
-        Width = 460;
-        Height = 420;
+        Width = Wd;
+        Height = Hd;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Foreground = Brushes.White;
-        FontFamily = new FontFamily("Segoe UI");
-        Background = new SolidColorBrush(Color.FromRgb(14, 13, 22));
+        Foreground = B(Ink);
+        FontFamily = UiFont;
+
+        try { Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/syncrobyt.ico")); } catch { }
+
+        SourceInitialized += (_, _) =>
+        {
+            try
+            {
+                var h = new WindowInteropHelper(this).Handle;
+                var dpi = VisualTreeHelper.GetDpi(this);
+                Backdrop.Enable(h, (int)(Wd * dpi.DpiScaleX), (int)(Hd * dpi.DpiScaleY), (int)(Radius * dpi.DpiScaleX));
+            }
+            catch { }
+        };
+
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+
+        var clip = new RectangleGeometry(new Rect(0, 0, Wd, Hd), Radius, Radius);
+        clip.Freeze();
+        var root = new Grid { Clip = clip, ClipToBounds = true };
+        WindowLayers(root, Radius);
 
         var session = SignInWindow.ReadSavedSession();
+        var stack = new StackPanel { Margin = new Thickness(26, 22, 26, 22) };
 
-        var root = new StackPanel { Margin = new Thickness(24) };
-        root.Children.Add(new TextBlock
-        {
-            Text = "Activation & Account",
-            FontSize = 18,
-            FontWeight = FontWeights.Bold,
-            Foreground = Brushes.White,
-            Margin = new Thickness(0, 0, 0, 4),
-        });
-        root.Children.Add(new TextBlock
-        {
-            Text = "Only one device can use an activation key at a time. Applying a key here kicks out any other device using it.",
-            FontSize = 11.5,
-            Foreground = new SolidColorBrush(Color.FromRgb(176, 174, 196)),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 14),
-        });
+        // Top bar
+        var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+        var closeIcon = Icon('\uE8BB', 10.5, Muted);
+        closeIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        var closeBtn = Surface(10, 0.06, closeIcon);
+        closeBtn.Width = 30;
+        closeBtn.Height = 30;
+        closeBtn.Cursor = Cursors.Hand;
+        closeBtn.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        closeBtn.MouseLeftButtonUp += (_, e) => { e.Handled = true; Close(); };
+        DockPanel.SetDock(closeBtn, Dock.Right);
+        topBar.Children.Add(closeBtn);
 
-        var infoBorder = new Border
-        {
-            CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(14, 10, 14, 10),
-            Background = new SolidColorBrush(Color.FromArgb(145, 28, 26, 42)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 0, 14),
-        };
-        var infoStack = new StackPanel();
+        var titleStack = new StackPanel();
+        titleStack.Children.Add(Text("Activation & Account", 19, Ink, FontWeights.SemiBold));
+        var sub = Text("Only one device can use an activation key at a time. Applying a key here signs out any previous device.", 12, Muted);
+        sub.Margin = new Thickness(0, 3, 12, 0);
+        titleStack.Children.Add(sub);
+        topBar.Children.Add(titleStack);
+        stack.Children.Add(topBar);
+
+        var infoStack = new StackPanel { Margin = new Thickness(16, 12, 16, 12) };
         _emailVal.Text = $"Signed in: {(string.IsNullOrWhiteSpace(session.email) ? "—" : session.email)}";
-        _emailVal.FontSize = 12;
-        _emailVal.Foreground = Brushes.White;
+        _emailVal.FontSize = 12.5;
+        _emailVal.FontFamily = UiFont;
+        _emailVal.Foreground = B(Ink);
         _emailVal.Margin = new Thickness(0, 0, 0, 4);
         infoStack.Children.Add(_emailVal);
 
         infoStack.Children.Add(new TextBlock
         {
             Text = $"This device: {Environment.MachineName}",
-            FontSize = 11.5,
-            Foreground = new SolidColorBrush(Color.FromRgb(176, 174, 196)),
+            FontSize = 12,
+            FontFamily = UiFont,
+            Foreground = B(Muted),
             Margin = new Thickness(0, 0, 0, 4),
         });
 
         _keyVal.Text = $"Active key: {(string.IsNullOrWhiteSpace(session.licenseKey) ? "Not applied" : session.licenseKey)}";
-        _keyVal.FontSize = 12;
+        _keyVal.FontSize = 12.5;
         _keyVal.FontFamily = new FontFamily("Consolas");
-        _keyVal.Foreground = new SolidColorBrush(Color.FromRgb(216, 180, 254));
+        _keyVal.Foreground = B(Accent);
         infoStack.Children.Add(_keyVal);
-        infoBorder.Child = infoStack;
-        root.Children.Add(infoBorder);
+        var infoCard = Surface(14, 0.06, infoStack, raised: true);
+        infoCard.Margin = new Thickness(0, 0, 0, 14);
+        stack.Children.Add(infoCard);
 
-        root.Children.Add(new TextBlock
+        stack.Children.Add(new TextBlock
         {
-            Text = "Apply / switch activation key",
+            Text = "Apply or switch activation key",
             FontSize = 11.5,
-            Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204)),
+            FontFamily = UiFont,
+            Foreground = B(Muted),
             Margin = new Thickness(2, 0, 2, 5),
         });
 
-        _newKeyBox.Height = 36;
-        _newKeyBox.Padding = new Thickness(10, 7, 10, 7);
-        _newKeyBox.Margin = new Thickness(0, 0, 0, 10);
+        _newKeyBox.Height = 32;
         _newKeyBox.FontFamily = new FontFamily("Consolas");
-        _newKeyBox.Foreground = Brushes.White;
-        _newKeyBox.CaretBrush = Brushes.White;
-        _newKeyBox.Background = new SolidColorBrush(Color.FromArgb(145, 34, 32, 48));
-        _newKeyBox.BorderBrush = new SolidColorBrush(Color.FromArgb(32, 255, 255, 255));
-        _newKeyBox.BorderThickness = new Thickness(1);
+        _newKeyBox.FontSize = 13.5;
+        _newKeyBox.Foreground = B(Ink);
+        _newKeyBox.CaretBrush = B(Ink);
+        _newKeyBox.Background = Brushes.Transparent;
+        _newKeyBox.BorderThickness = new Thickness(0);
+        _newKeyBox.CharacterCasing = CharacterCasing.Upper;
         _newKeyBox.VerticalContentAlignment = VerticalAlignment.Center;
         _newKeyBox.Text = session.licenseKey;
-        root.Children.Add(_newKeyBox);
+        var keyWrap = new Border
+        {
+            CornerRadius = new CornerRadius(11),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(11, 2, 11, 2),
+            Margin = new Thickness(0, 0, 0, 10),
+            Background = B(255, 0x15, 0x15, 0x19),
+            BorderBrush = B(46, 255, 255, 255),
+            Child = _newKeyBox,
+        };
+        _newKeyBox.GotKeyboardFocus += (_, _) => keyWrap.BorderBrush = B(210, Accent.R, Accent.G, Accent.B);
+        _newKeyBox.LostKeyboardFocus += (_, _) => keyWrap.BorderBrush = B(46, 255, 255, 255);
+        stack.Children.Add(keyWrap);
 
-        _status.FontSize = 11.5;
+        _status.FontSize = 12;
+        _status.FontFamily = UiFont;
         _status.TextWrapping = TextWrapping.Wrap;
-        _status.Margin = new Thickness(2, 0, 2, 10);
-        _status.Visibility = Visibility.Collapsed;
-        root.Children.Add(_status);
+        _statusBox.CornerRadius = new CornerRadius(10);
+        _statusBox.BorderThickness = new Thickness(1);
+        _statusBox.Padding = new Thickness(10, 7, 10, 7);
+        _statusBox.Margin = new Thickness(0, 0, 0, 10);
+        _statusBox.Child = _status;
+        _statusBox.Visibility = Visibility.Collapsed;
+        stack.Children.Add(_statusBox);
 
+        var ctaBg = new LinearGradientBrush(Color.FromRgb(0x93, 0x55, 0xFF), AccentDeep, 90);
+        ctaBg.Freeze();
+        _applyBtn.IsDefault = true;
         _applyBtn.Content = "Apply Activation Key";
-        _applyBtn.Height = 38;
-        _applyBtn.FontSize = 13;
+        _applyBtn.Height = 40;
+        _applyBtn.FontSize = 13.5;
         _applyBtn.FontWeight = FontWeights.SemiBold;
+        _applyBtn.FontFamily = UiFont;
         _applyBtn.Foreground = Brushes.White;
-        _applyBtn.Background = new SolidColorBrush(Color.FromRgb(139, 92, 246));
-        _applyBtn.BorderThickness = new Thickness(0);
+        _applyBtn.Background = ctaBg;
+        _applyBtn.BorderBrush = B(120, 255, 255, 255);
+        _applyBtn.BorderThickness = new Thickness(1);
         _applyBtn.Cursor = Cursors.Hand;
         _applyBtn.Margin = new Thickness(0, 0, 0, 10);
+        _applyBtn.Template = MakeRoundedBtn(12);
         _applyBtn.Click += async (_, _) => await ApplyKeyAsync();
-        root.Children.Add(_applyBtn);
+        stack.Children.Add(_applyBtn);
 
         var signOutBtn = new Button
         {
-            Content = "Sign out this device",
-            Height = 34,
-            FontSize = 12,
+            Content = "Sign out",
+            Height = 36,
+            FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Color.FromRgb(255, 160, 170)),
-            Background = new SolidColorBrush(Color.FromArgb(40, 244, 63, 94)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(80, 244, 63, 94)),
+            FontFamily = UiFont,
+            Foreground = B(Color.FromRgb(0xFF, 0x99, 0xA6)),
+            Background = B(38, 0xF4, 0x3F, 0x5E),
+            BorderBrush = B(85, 0xF4, 0x3F, 0x5E),
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
+            Template = MakeRoundedBtn(10),
         };
         signOutBtn.Click += (_, _) =>
         {
             Close();
             onSignOut();
         };
-        root.Children.Add(signOutBtn);
+        stack.Children.Add(signOutBtn);
 
+        root.Children.Add(stack);
+        root.MouseLeftButtonDown += (_, e) => { if (e.GetPosition(this).Y < 60) try { DragMove(); } catch { } };
         Content = root;
+    }
+
+    static ControlTemplate MakeRoundedBtn(double r)
+    {
+        var tpl = new ControlTemplate(typeof(Button));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(r));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+        cp.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        cp.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(cp);
+        tpl.VisualTree = border;
+        return tpl;
     }
 
     async Task ApplyKeyAsync()
@@ -1275,11 +1816,13 @@ sealed class ActivationSettingsWindow : Window
             }
             SignInWindow.SaveSession(session.email, res.token, res.activationKey);
             _keyVal.Text = $"Active key: {res.activationKey}";
-            ShowStatus(
-                res.kickedPrevious
-                    ? "Activation key applied. The previous device using this key has been signed out."
-                    : "Activation key applied on this device.",
-                isError: false);
+            _newKeyBox.Text = res.activationKey;
+            string msg = res.kickedPrevious
+                ? (!string.IsNullOrWhiteSpace(res.previousDeviceName)
+                    ? $"Activation key applied. Signed out previous device ({res.previousDeviceName})."
+                    : "Activation key applied. The previous device using this key has been signed out.")
+                : "Activation key applied on this device.";
+            ShowStatus(msg, isError: false);
         }
         catch (HttpRequestException)
         {
@@ -1289,6 +1832,11 @@ sealed class ActivationSettingsWindow : Window
         {
             ShowStatus("Request timed out. Try again.", isError: true);
         }
+        catch (Exception ex)
+        {
+            Log.Write("ApplyKey error: " + ex.Message);
+            ShowStatus("Could not apply key: " + ex.Message, isError: true);
+        }
         finally
         {
             _applyBtn.IsEnabled = true;
@@ -1297,10 +1845,25 @@ sealed class ActivationSettingsWindow : Window
 
     void ShowStatus(string text, bool isError)
     {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            _status.Text = "";
+            _statusBox.Visibility = Visibility.Collapsed;
+            return;
+        }
         _status.Text = text;
-        _status.Foreground = isError
-            ? new SolidColorBrush(Color.FromRgb(255, 138, 150))
-            : new SolidColorBrush(Color.FromRgb(167, 243, 208));
-        _status.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+        if (isError)
+        {
+            _status.Foreground = B(Color.FromRgb(0xFF, 0x8F, 0x9B));
+            _statusBox.Background = B(38, 0xF4, 0x3F, 0x5E);
+            _statusBox.BorderBrush = B(90, 0xF4, 0x3F, 0x5E);
+        }
+        else
+        {
+            _status.Foreground = B(Color.FromRgb(0xA7, 0xF3, 0xD0));
+            _statusBox.Background = B(32, 0x10, 0xB9, 0x81);
+            _statusBox.BorderBrush = B(85, 0x34, 0xD3, 0x99);
+        }
+        _statusBox.Visibility = Visibility.Visible;
     }
 }

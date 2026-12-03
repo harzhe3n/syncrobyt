@@ -282,10 +282,12 @@ public static class Program
             if (!Core.SecurityGuard.VerifyAll(includeBinary: true)) { app.Shutdown(); return; }
 #endif
             // Every edition requires a signed-in licensed account before any app UI or service starts.
+            bool signedInNow = false;
             if (!await SignInWindow.TryRestoreSessionAsync())
             {
                 if (new SignInWindow().ShowDialog() != true) { app.Shutdown(); return; }
                 if (!SignInWindow.IsAccountLicensed) { app.Shutdown(); return; }
+                signedInNow = true;
             }
 #if TRIAL
             var trial = Core.TrialGate.Check();
@@ -317,10 +319,35 @@ public static class Program
             };
             tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) host.ShowWindow(); };
             tray.MouseUp += (_, e) => { if (e.Button == Forms.MouseButtons.Right) host.ShowMenu(); };
-            host.Quit = () => { tray.Visible = false; tray.Dispose(); engine.Shutdown(); app.Shutdown(); };
+            bool exiting = false;
+            DispatcherTimer? sessionTimer = null;
+            host.Quit = () =>
+            {
+                if (exiting) return;
+                exiting = true;
+                sessionTimer?.Stop();
+                tray.Visible = false;
+                tray.Dispose();
+                engine.Shutdown();
+                app.Shutdown();
+            };
             host.OnSignOut = () =>
             {
+                if (exiting) return;
+                exiting = true;
+                sessionTimer?.Stop();
                 SignInWindow.SignOut();
+                relaunchAfterExit = true;
+                tray.Visible = false;
+                tray.Dispose();
+                engine.Shutdown();
+                app.Shutdown();
+            };
+            host.OnKickedOut = () =>
+            {
+                if (exiting) return;
+                exiting = true;
+                sessionTimer?.Stop();
                 relaunchAfterExit = true;
                 tray.Visible = false;
                 tray.Dispose();
@@ -360,13 +387,23 @@ public static class Program
 #endif
             Core.SecurityGuard.StartWatchdog(() => SignInWindow.IsAccountLicensed);
 
-            var sessionTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+            bool checkingSession = false;
+            sessionTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
             sessionTimer.Tick += async (_, _) =>
             {
-                if (!await SignInWindow.IsSessionStillValidAsync())
+                if (checkingSession || exiting) return;
+                checkingSession = true;
+                try
                 {
-                    sessionTimer.Stop();
-                    host.OnSignOut();
+                    if (!await SignInWindow.IsSessionStillValidAsync())
+                    {
+                        sessionTimer.Stop();
+                        host.TerminateForKickOut();
+                    }
+                }
+                finally
+                {
+                    checkingSession = false;
                 }
             };
             sessionTimer.Start();
@@ -390,7 +427,7 @@ public static class Program
             // build the tray menu once in the background, so the first right-click opens it straight away
             _ = dispatcher.BeginInvoke(UI.Glass.GlassMenu.WarmUp, DispatcherPriority.ApplicationIdle);
             if (splashDone != null) { await splashDone.Task; host.ShowWindow(); }
-            else if (!fromStartup) { host.ShowWindow(); }
+            else if (!fromStartup || signedInNow) { host.ShowWindow(); }
 
             // update portal: one quiet check a day, after the window is up; never blocks start-up
             _ = dispatcher.BeginInvoke(new Action(async () => await UI.UpdateWindow.AutoCheckAsync(settings)), DispatcherPriority.ApplicationIdle);
@@ -412,6 +449,7 @@ sealed class Host : IHost
     GlassMenu? _menu;
     public Action Quit = () => { };
     public Action OnSignOut = () => { };
+    public Action OnKickedOut = () => { };
 
     public Host(Engine engine) { _engine = engine; }
 
@@ -444,12 +482,28 @@ sealed class Host : IHost
             _window.Show();
         }
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.Topmost = true;
         _window.Activate();
+        _window.Topmost = false;
+    }
+
+    public void SignOut()
+    {
+        _menu?.Close();
+        _window?.Close();
+        OnSignOut();
+    }
+
+    public void TerminateForKickOut()
+    {
+        _menu?.Close();
+        _window?.Close();
+        OnKickedOut();
     }
 
     public void OpenActivationSettings()
     {
-        SignInWindow.ShowActivationSettingsDialog(() => { _window?.Close(); OnSignOut(); });
+        SignInWindow.ShowActivationSettingsDialog(SignOut);
     }
 
     public void ShowMenu()
@@ -476,7 +530,7 @@ sealed class Host : IHost
         items.Add(new GlassItem { Separator = true });
         items.Add(new GlassItem { Text = "Check for updates", Glyph = '\uE895', Click = () => _ = UI.UpdateWindow.CheckNowAsync(s) });
         items.Add(new GlassItem { Text = "Activation & Account", Glyph = '\uE8D7', Click = OpenActivationSettings });
-        items.Add(new GlassItem { Text = "Sign out", Glyph = '\uF3B1', Click = () => { _window?.Close(); OnSignOut(); } });
+        items.Add(new GlassItem { Text = "Sign out", Glyph = '\uF3B1', Click = SignOut });
         items.Add(new GlassItem { Separator = true });
         items.Add(new GlassItem { Text = Strings.T("tray_quit", lang), Glyph = '', Danger = true, Click = Quit });
         var sub = !s.ShowLyrics ? "Lyrics hidden" : _engine.Player.Current is { } t ? $"{t.Title}" : "Waiting for music";
