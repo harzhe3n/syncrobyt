@@ -12,15 +12,32 @@ import {
   verifySignedAuthProof,
 } from './authCrypto.ts';
 import { createServerApp } from './app.ts';
+import { PaymentOrderStore } from './paymentOrders.ts';
 import { UserStore } from './userStore.ts';
 
 const TEST_SECRET = 'test-syncrobyt-hmac-secret-0123456789abcdef';
+const TEST_ADMIN_SECRET = 'test-syncrobyt-admin-secret-0123456789abcdef';
 
 async function withServer(
   fn: (baseUrl: string) => Promise<void>
 ): Promise<void> {
   const store = new UserStore(null);
-  const app = createServerApp({ store, secret: TEST_SECRET, serveStatic: false });
+  const app = createServerApp({
+    store,
+    orders: new PaymentOrderStore(null),
+    secret: TEST_SECRET,
+    adminSecret: TEST_ADMIN_SECRET,
+    paymentConfig: {
+      provider: 'FIB',
+      receiverPhone: '+964 751 532 3868',
+      amountUsd: 3,
+      amountIqd: 3900,
+      priceDisplay: '$3 / 3,900 IQD',
+      configured: true,
+    },
+    licenseKeyGenerator: (computerId) => `TEST-KEY-${computerId}`,
+    serveStatic: false,
+  });
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -90,7 +107,7 @@ test('createSignedAuthProof binds account fields to HMAC-SHA256 signature', () =
   );
 });
 
-test('Express /api/auth/register, /login, /me, /verify, /license, and /logout flow works end-to-end', async () => {
+test('accounts only receive a license after an admin approves a pending payment order', async () => {
   await withServer(async (baseUrl) => {
     // 1. Register a new account
     const regRes = await fetch(`${baseUrl}/api/auth/register`, {
@@ -176,7 +193,7 @@ test('Express /api/auth/register, /login, /me, /verify, /license, and /logout fl
     const meJson = (await meRes.json()) as { ok: boolean; account: { email: string } };
     assert.equal(meJson.account.email, 'araz@syncrobyt.app');
 
-    // 7. Issue license for authenticated user
+    // 7. The old instant-issue endpoint is disabled.
     const licRes = await fetch(`${baseUrl}/api/license`, {
       method: 'POST',
       headers: {
@@ -185,17 +202,100 @@ test('Express /api/auth/register, /login, /me, /verify, /license, and /logout fl
       },
       body: JSON.stringify({ osPlatform: 'windows', priceDisplay: '$3' }),
     });
-    assert.equal(licRes.status, 200);
-    const licJson = (await licRes.json()) as {
+    assert.equal(licRes.status, 410);
+
+    // 8. Invalid device IDs cannot create an order.
+    const invalidOrder = await fetch(`${baseUrl}/api/payment/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${loginJson.token}`,
+      },
+      body: JSON.stringify({ computerId: 'not-a-computer-id', senderPhone: '07515323868' }),
+    });
+    assert.equal(invalidOrder.status, 400);
+
+    // 9. A valid request remains pending and does not issue a license.
+    const orderRes = await fetch(`${baseUrl}/api/payment/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${loginJson.token}`,
+      },
+      body: JSON.stringify({
+        computerId: 'SB-ABCD-EFGH-JKLM-NPQR',
+        senderPhone: '07515323868',
+      }),
+    });
+    assert.equal(orderRes.status, 201);
+    const orderJson = (await orderRes.json()) as {
       ok: boolean;
-      license: { key: string; osPlatform: string; priceDisplay: string };
+      order: { id: string; referenceCode: string; status: string };
+    };
+    assert.equal(orderJson.order.status, 'pending');
+    assert.match(orderJson.order.referenceCode, /^SB[A-HJ-NP-Z2-9]{4}$/);
+
+    const pendingMeRes = await fetch(`${baseUrl}/api/payment/orders/mine`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+    });
+    const pendingMe = (await pendingMeRes.json()) as {
+      ok: boolean;
+      order: { status: string };
+      account: { license: null };
+    };
+    assert.equal(pendingMe.order.status, 'pending');
+    assert.equal(pendingMe.account.license, null);
+
+    // 10. Only the configured admin secret can approve and issue a key.
+    const deniedAdmin = await fetch(`${baseUrl}/api/admin/orders`, {
+      headers: { Authorization: 'Bearer wrong-admin-secret' },
+    });
+    assert.equal(deniedAdmin.status, 401);
+
+    const approveRes = await fetch(
+      `${baseUrl}/api/admin/orders/${orderJson.order.id}/approve`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TEST_ADMIN_SECRET}` },
+      }
+    );
+    assert.equal(approveRes.status, 200);
+    const approvedJson = (await approveRes.json()) as {
+      ok: boolean;
+      order: { status: string; licenseKey: string };
+    };
+    assert.equal(approvedJson.order.status, 'approved');
+    assert.equal(approvedJson.order.licenseKey, 'TEST-KEY-SB-ABCD-EFGH-JKLM-NPQR');
+
+    // 11. The buyer can now retrieve their license and updated account proof.
+    const paidMeRes = await fetch(`${baseUrl}/api/payment/orders/mine`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+    });
+    const paidMe = (await paidMeRes.json()) as {
+      ok: boolean;
+      order: { status: string; licenseKey: string };
+      account: { license: { key: string; computerId: string } };
       hashSign: { signature: string };
     };
-    assert.match(licJson.license.key, /^SYNC-2026-[A-F0-9]{4}-[A-F0-9]{4}$/);
-    assert.equal(licJson.license.osPlatform, 'windows');
-    assert.ok(licJson.hashSign.signature);
+    assert.equal(paidMe.order.status, 'approved');
+    assert.equal(paidMe.account.license.key, paidMe.order.licenseKey);
+    assert.equal(paidMe.account.license.computerId, 'SB-ABCD-EFGH-JKLM-NPQR');
+    assert.ok(paidMe.hashSign.signature);
 
-    // 8. Logout clears cookie
+    // 12. Repeated approval returns the original key, without issuing another one.
+    const repeatedApproval = await fetch(
+      `${baseUrl}/api/admin/orders/${orderJson.order.id}/approve`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TEST_ADMIN_SECRET}` },
+      }
+    );
+    const repeatedJson = (await repeatedApproval.json()) as {
+      order: { licenseKey: string };
+    };
+    assert.equal(repeatedJson.order.licenseKey, approvedJson.order.licenseKey);
+
+    // 13. Logout clears cookie.
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST' });
     assert.equal(logoutRes.status, 200);
   });

@@ -20,9 +20,12 @@ import {
 } from '../utils/lyricsEngine';
 import {
   AuthHashSign,
+  PaymentOrder,
+  PublicPaymentConfig,
   PortalTab,
   SyncroBytAccount,
   SyncroBytLicense,
+  fetchPaymentConfig,
   getVisiblePortalTabs,
   resolvePortalTab,
   validateLoginInput,
@@ -50,9 +53,9 @@ interface AccountModalProps {
   }) => Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> | { ok: boolean; error?: string; errors?: Record<string, string> };
   onSignOut: () => void;
   onLicensePurchased: (
-    email: string,
-    osPlatform: OsPlatform
-  ) => Promise<SyncroBytLicense> | SyncroBytLicense;
+    input: { computerId: string; senderPhone: string }
+  ) => Promise<PaymentOrder>;
+  onRefreshPaymentOrder: () => Promise<PaymentOrder | null>;
 }
 
 export const AccountModal: React.FC<AccountModalProps> = ({
@@ -66,6 +69,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onLogin,
   onSignOut,
   onLicensePurchased,
+  onRefreshPaymentOrder,
 }) => {
   const { t } = useUi();
   const [activeTab, setActiveTab] = useState<PortalTab>(() =>
@@ -85,11 +89,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Checkout fields
   const [checkoutName, setCheckoutName] = useState('');
   const [checkoutEmail, setCheckoutEmail] = useState('');
+  const [computerId, setComputerId] = useState('');
+  const [senderPhone, setSenderPhone] = useState('');
   const [osPlatform, setOsPlatform] = useState<OsPlatform>(defaultOs);
   const [checkoutErrors, setCheckoutErrors] = useState<Record<string, string>>({});
   const [checkoutFormError, setCheckoutFormError] = useState<string | null>(null);
   const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
   const [issuedLicense, setIssuedLicense] = useState<SyncroBytLicense | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<PaymentOrder | null>(null);
+  const [paymentConfig, setPaymentConfig] = useState<PublicPaymentConfig | null>(null);
+  const [paymentConfigError, setPaymentConfigError] = useState<string | null>(null);
+  const [isRefreshingPayment, setIsRefreshingPayment] = useState(false);
 
   // Copy & download feedback
   const [copiedKey, setCopiedKey] = useState(false);
@@ -112,6 +122,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setIsSubmittingCheckout(false);
       setPassword('');
       setIssuedLicense(null);
+      setPaymentOrder(null);
+      setComputerId('');
+      setSenderPhone('');
+      setPaymentConfig(null);
+      setPaymentConfigError(null);
       setDownloadedOs(null);
       if (currentUser) {
         setCheckoutName(currentUser.fullName);
@@ -130,6 +145,67 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setActiveTab('login');
     }
   }, [currentUser?.email, currentUser?.fullName, currentUser, activeTab]);
+
+  useEffect(() => {
+    if (!isOpen || !currentUser || activeTab !== 'checkout') return;
+    let active = true;
+
+    fetchPaymentConfig().then((result) => {
+      if (!active) return;
+      if (result.ok && result.payment) {
+        setPaymentConfig(result.payment);
+        setPaymentConfigError(null);
+      } else {
+        setPaymentConfigError(result.error ?? 'Payment instructions are unavailable.');
+      }
+    });
+
+    onRefreshPaymentOrder()
+      .then((order) => {
+        if (!active || !order) return;
+        setPaymentOrder(order);
+        if (order.status === 'approved' && order.licenseKey) {
+          setIssuedLicense({
+            key: order.licenseKey,
+            osPlatform: 'windows',
+            purchasedAt: order.reviewedAt ?? order.createdAt,
+            priceDisplay: order.priceDisplay,
+            computerId: order.computerId,
+          });
+        }
+      })
+      .catch(() => {
+        if (active) setCheckoutFormError('Could not load your payment request.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, activeTab, currentUser?.id]);
+
+  useEffect(() => {
+    if (!isOpen || !currentUser || paymentOrder?.status !== 'pending') return;
+    const timer = window.setInterval(() => {
+      setIsRefreshingPayment(true);
+      onRefreshPaymentOrder()
+        .then((order) => {
+          if (!order) return;
+          setPaymentOrder(order);
+          if (order.status === 'approved' && order.licenseKey) {
+            setIssuedLicense({
+              key: order.licenseKey,
+              osPlatform: 'windows',
+              purchasedAt: order.reviewedAt ?? order.createdAt,
+              priceDisplay: order.priceDisplay,
+              computerId: order.computerId,
+            });
+          }
+        })
+        .catch(() => setCheckoutFormError('Could not refresh payment status.'))
+        .finally(() => setIsRefreshingPayment(false));
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, currentUser?.id, paymentOrder?.status]);
 
   const handleTabSwitch = (nextTab: PortalTab) => {
     if (nextTab === 'checkout' && !currentUser) return;
@@ -208,17 +284,52 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setCheckoutErrors(validation.errors);
       return;
     }
+    const normalizedComputerId = computerId.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (!/^(?:SB)?[A-HJ-NP-Z2-9]{16}$/.test(normalizedComputerId)) {
+      setCheckoutErrors({ computerId: 'Enter the Computer ID shown in SyncroByt.' });
+      return;
+    }
+    const senderDigits = senderPhone.replace(/\D/g, '').replace(/^(?:00964|964|0)/, '');
+    if (!/^7\d{9}$/.test(senderDigits)) {
+      setCheckoutErrors({ senderPhone: 'Enter the Iraqi mobile number used to send payment.' });
+      return;
+    }
     setCheckoutErrors({});
     setIsSubmittingCheckout(true);
     try {
-      const license = await onLicensePurchased(checkoutEmail, osPlatform);
-      setIssuedLicense(license);
+      const order = await onLicensePurchased({
+        computerId: normalizedComputerId,
+        senderPhone,
+      });
+      setPaymentOrder(order);
     } catch (err) {
       setCheckoutFormError(
         err instanceof Error ? err.message : 'Could not complete license checkout.'
       );
     } finally {
       setIsSubmittingCheckout(false);
+    }
+  };
+
+  const handleRefreshPayment = async () => {
+    setCheckoutFormError(null);
+    setIsRefreshingPayment(true);
+    try {
+      const order = await onRefreshPaymentOrder();
+      setPaymentOrder(order);
+      if (order?.status === 'approved' && order.licenseKey) {
+        setIssuedLicense({
+          key: order.licenseKey,
+          osPlatform: 'windows',
+          purchasedAt: order.reviewedAt ?? order.createdAt,
+          priceDisplay: order.priceDisplay,
+          computerId: order.computerId,
+        });
+      }
+    } catch (err) {
+      setCheckoutFormError(err instanceof Error ? err.message : 'Could not refresh payment status.');
+    } finally {
+      setIsRefreshingPayment(false);
     }
   };
 
@@ -629,7 +740,56 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   data-testid="checkout-tab-panel"
                   className="relative z-10 animate-stage-enter"
                 >
-                  {!issuedLicense ? (
+                  {!issuedLicense && paymentOrder?.status === 'pending' ? (
+                    <div className="space-y-4">
+                      <div className="rounded-2xl border border-[#A855F7]/35 bg-[#8B5CF6]/10 p-4 space-y-3">
+                        <div>
+                          <p className="text-sm font-semibold text-white">Payment request created</p>
+                          <p className="mt-1 text-xs text-white/65">
+                            Send the exact amount below. Include the reference in the transfer note if FIB allows it.
+                          </p>
+                        </div>
+                        <div className="grid gap-2 text-sm">
+                          <div className="flex justify-between gap-3">
+                            <span className="text-white/55">Send with</span>
+                            <span className="text-white">{paymentConfig?.provider ?? 'FIB'}</span>
+                          </div>
+                          <div className="flex justify-between gap-3">
+                            <span className="text-white/55">Amount</span>
+                            <span className="font-semibold text-white">{paymentOrder.priceDisplay}</span>
+                          </div>
+                          <div className="flex justify-between gap-3">
+                            <span className="text-white/55">Receiver</span>
+                            <span className="font-mono text-white">{paymentConfig?.receiverPhone ?? 'Loading…'}</span>
+                          </div>
+                          <div className="flex justify-between gap-3">
+                            <span className="text-white/55">Payment reference</span>
+                            <span className="font-mono font-bold text-[#E9D5FF]">{paymentOrder.referenceCode}</span>
+                          </div>
+                          <div className="flex justify-between gap-3">
+                            <span className="text-white/55">Your sender number</span>
+                            <span className="font-mono text-white">{paymentOrder.senderPhone}</span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-white/60">
+                          Your key will appear here after an admin verifies the payment. This key is for Computer ID {paymentOrder.computerId}.
+                        </p>
+                      </div>
+                      {checkoutFormError && (
+                        <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-400">
+                          {checkoutFormError}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleRefreshPayment}
+                        disabled={isRefreshingPayment}
+                        className="w-full rounded-full bg-white py-3 text-sm font-semibold text-black transition-colors hover:bg-[#E9D5FF] disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {isRefreshingPayment ? 'Checking…' : 'Check payment status'}
+                      </button>
+                    </div>
+                  ) : !issuedLicense ? (
                     <form
                       onSubmit={handleCheckoutSubmit}
                       className="space-y-4"
@@ -652,55 +812,91 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         </div>
                         <div className="text-right">
                           <span className="font-mono text-lg font-extrabold text-white">
-                            {LICENSE_PRICE_DISPLAY}
+                            {paymentConfig?.priceDisplay ?? LICENSE_PRICE_DISPLAY}
                           </span>
                           <p className="text-[10px] text-[#C084FC]">one-time</p>
                         </div>
                       </div>
 
+                      {paymentConfig?.configured && (
+                        <div className="rounded-xl border border-white/10 bg-black/50 px-3.5 py-3 text-xs">
+                          <p className="font-semibold text-white">
+                            Pay {paymentConfig.priceDisplay} with {paymentConfig.provider}
+                          </p>
+                          <p className="mt-1 text-white/60">
+                            Transfer to <span className="font-mono text-[#E9D5FF]">{paymentConfig.receiverPhone}</span>
+                          </p>
+                          <p className="mt-1 text-white/45">
+                            Create a request below first to receive your payment reference.
+                          </p>
+                        </div>
+                      )}
+
                       <div>
                         <label
-                          htmlFor="checkout-name"
+                          htmlFor="checkout-computer-id"
                           className="block text-xs text-white/60 mb-1.5"
                         >
-                          Name
+                          SyncroByt Computer ID
                         </label>
                         <input
-                          id="checkout-name"
+                          id="checkout-computer-id"
                           type="text"
-                          value={checkoutName}
-                          onChange={(e) => setCheckoutName(e.target.value)}
-                          placeholder="Your name"
-                          className="w-full rounded-xl border border-white/14 bg-black/90 px-3.5 py-2.5 text-sm text-white placeholder:text-white/28 focus:border-[#A855F7] focus:outline-none transition-colors"
+                          value={computerId}
+                          onChange={(e) => setComputerId(e.target.value.toUpperCase())}
+                          placeholder="SB-ABCD-EFGH-JKLM-NPQR"
+                          autoComplete="off"
+                          className="w-full rounded-xl border border-white/14 bg-black/90 px-3.5 py-2.5 font-mono text-sm text-white placeholder:text-white/28 focus:border-[#A855F7] focus:outline-none transition-colors"
                         />
-                        {checkoutErrors.fullName && (
+                        {checkoutErrors.computerId && (
                           <p role="alert" className="mt-1 text-xs text-rose-400">
-                            {checkoutErrors.fullName}
+                            {checkoutErrors.computerId}
                           </p>
                         )}
+                        <p className="mt-1 text-[11px] text-white/45">
+                          Copy it from SyncroByt’s activation screen. The key is bound to this PC.
+                        </p>
                       </div>
 
                       <div>
                         <label
-                          htmlFor="checkout-email"
+                          htmlFor="checkout-sender-phone"
                           className="block text-xs text-white/60 mb-1.5"
                         >
-                          Email
+                          Phone number you’ll pay from
                         </label>
                         <input
-                          id="checkout-email"
-                          type="email"
-                          value={checkoutEmail}
-                          onChange={(e) => setCheckoutEmail(e.target.value)}
-                          placeholder="you@example.com"
+                          id="checkout-sender-phone"
+                          type="tel"
+                          value={senderPhone}
+                          onChange={(e) => setSenderPhone(e.target.value)}
+                          placeholder="07XX XXX XXXX"
+                          autoComplete="tel"
                           className="w-full rounded-xl border border-white/14 bg-black/90 px-3.5 py-2.5 text-sm text-white placeholder:text-white/28 focus:border-[#A855F7] focus:outline-none transition-colors"
                         />
-                        {checkoutErrors.email && (
+                        {checkoutErrors.senderPhone && (
                           <p role="alert" className="mt-1 text-xs text-rose-400">
-                            {checkoutErrors.email}
+                            {checkoutErrors.senderPhone}
                           </p>
                         )}
                       </div>
+
+                      {paymentOrder?.status === 'rejected' && (
+                        <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                          Your previous payment request was declined. Check your payment details or contact support before submitting again.
+                        </p>
+                      )}
+
+                      {paymentConfigError && (
+                        <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                          {paymentConfigError}
+                        </p>
+                      )}
+                      {paymentConfig?.configured && (
+                        <p className="text-xs text-white/55">
+                          After you create a request, the site will show the FIB number and a reference to include with your transfer.
+                        </p>
+                      )}
 
                       {checkoutFormError && (
                         <p
@@ -713,7 +909,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                       <motion.button
                         type="submit"
-                        disabled={isSubmittingCheckout}
+                        disabled={
+                          isSubmittingCheckout ||
+                          !paymentConfig?.configured ||
+                          Boolean(paymentConfigError)
+                        }
                         whileHover={isSubmittingCheckout ? undefined : { scale: 1.018 }}
                         whileTap={isSubmittingCheckout ? undefined : { scale: 0.97 }}
                         transition={{ type: 'spring', stiffness: 420, damping: 24 }}
@@ -722,8 +922,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <CreditCard className="h-4 w-4" />
                         <span>
                           {isSubmittingCheckout
-                            ? 'Issuing License…'
-                            : `Unlock & Download — ${LICENSE_PRICE_DISPLAY}`}
+                            ? 'Creating payment request…'
+                            : `Create payment request — ${paymentConfig?.priceDisplay ?? LICENSE_PRICE_DISPLAY}`}
                         </span>
                       </motion.button>
                     </form>

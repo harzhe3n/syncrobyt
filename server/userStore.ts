@@ -10,6 +10,7 @@ export interface SyncroBytLicense {
   osPlatform: OsPlatform;
   purchasedAt: string;
   priceDisplay: string;
+  computerId?: string;
 }
 
 export interface StoredAccount {
@@ -27,7 +28,6 @@ export interface RegisterPayload {
   fullName: string;
   email: string;
   password: string;
-  pendingLicense?: SyncroBytLicense | null;
 }
 
 export interface LoginPayload {
@@ -139,21 +139,13 @@ export class UserStore {
       };
     }
 
-    const validPendingLicense =
-      input.pendingLicense &&
-      typeof input.pendingLicense.key === 'string' &&
-      /^SYNC-2026-[A-F0-9]{4}-[A-F0-9]{4}$/i.test(input.pendingLicense.key) &&
-      (input.pendingLicense.osPlatform === 'windows')
-        ? input.pendingLicense
-        : null;
-
     const created: StoredAccount = {
       id: `acc_${crypto.randomUUID()}`,
       fullName,
       email: cleanEmail,
       passwordHash: hashPassword(password),
       createdAt: new Date().toISOString(),
-      license: validPendingLicense,
+      license: null,
     };
 
     this.accounts.push(created);
@@ -235,6 +227,59 @@ export class UserStore {
           priceDisplay,
         };
 
+    const updated: StoredAccount = { ...current, license };
+    this.accounts[idx] = updated;
+    this.saveToDisk();
+
+    return {
+      ok: true,
+      status: 200,
+      license,
+      account: toPublicAccount(updated),
+    };
+  }
+
+  attachLicenseWithKey(
+    userId: string,
+    computerId: string,
+    key: string,
+    priceDisplay: string
+  ): {
+    ok: boolean;
+    status: number;
+    error?: string;
+    license?: SyncroBytLicense;
+    account?: PublicAccount;
+  } {
+    const idx = this.accounts.findIndex((account) => account.id === userId);
+    if (idx === -1) {
+      return { ok: false, status: 404, error: 'Account not found.' };
+    }
+
+    const current = this.accounts[idx];
+    if (current.license) {
+      if (current.license.computerId === computerId && current.license.key === key) {
+        return {
+          ok: true,
+          status: 200,
+          license: current.license,
+          account: toPublicAccount(current),
+        };
+      }
+      return {
+        ok: false,
+        status: 409,
+        error: 'This account already has an active license.',
+      };
+    }
+
+    const license: SyncroBytLicense = {
+      key,
+      osPlatform: 'windows',
+      purchasedAt: new Date().toISOString(),
+      priceDisplay,
+      computerId,
+    };
     const updated: StoredAccount = { ...current, license };
     this.accounts[idx] = updated;
     this.saveToDisk();

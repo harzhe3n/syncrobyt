@@ -3,10 +3,6 @@ import assert from 'node:assert/strict';
 import {
   validateSignupInput,
   validateLoginInput,
-  registerAccountInList,
-  authenticateAccountInList,
-  attachLicenseInList,
-  generateLicenseKey,
   getVisiblePortalTabs,
   resolvePortalTab,
 } from './accountStore';
@@ -35,52 +31,6 @@ test('validateLoginInput validates email and non-empty password', () => {
 
   const good = validateLoginInput({ email: 'araz@syncrobyt.app', password: 'secret' });
   assert.equal(good.valid, true);
-});
-
-test('registerAccountInList prevents duplicates and authenticates properly', () => {
-  const first = registerAccountInList([], {
-    fullName: 'Araz',
-    email: 'Araz@SyncroByt.app',
-    password: 'mypassword',
-  });
-  assert.equal(first.ok, true);
-  assert.equal(first.accounts.length, 1);
-  assert.equal(first.account?.email, 'araz@syncrobyt.app');
-
-  const dup = registerAccountInList(first.accounts, {
-    fullName: 'Araz 2',
-    email: 'araz@syncrobyt.app',
-    password: 'otherpassword',
-  });
-  assert.equal(dup.ok, false);
-  assert.ok(dup.error);
-
-  const wrongPw = authenticateAccountInList(first.accounts, {
-    email: 'araz@syncrobyt.app',
-    password: 'wrong',
-  });
-  assert.equal(wrongPw.ok, false);
-
-  const rightPw = authenticateAccountInList(first.accounts, {
-    email: 'araz@syncrobyt.app',
-    password: 'mypassword',
-  });
-  assert.equal(rightPw.ok, true);
-  assert.equal(rightPw.account?.fullName, 'Araz');
-});
-
-test('attachLicenseInList assigns formatted SyncroByt license key to account', () => {
-  const reg = registerAccountInList([], {
-    fullName: 'Araz',
-    email: 'araz@syncrobyt.app',
-    password: 'mypassword',
-  });
-  const res = attachLicenseInList(reg.accounts, 'araz@syncrobyt.app', 'windows', '$3');
-  assert.match(res.license.key, /^SYNC-2026-[A-F0-9]{4}-[A-F0-9]{4}$/);
-  assert.equal(res.updatedAccount?.license?.key, res.license.key);
-  assert.equal(res.updatedAccount?.license?.osPlatform, 'windows');
-  assert.equal(res.updatedAccount?.license?.priceDisplay, '$3');
-  assert.match(generateLicenseKey('test@example.com', 'windows'), /^SYNC-2026-/);
 });
 
 test('checkout tab only appears when user is logged in', () => {

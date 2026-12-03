@@ -5,13 +5,13 @@ export interface SyncroBytLicense {
   osPlatform: OsPlatform;
   purchasedAt: string;
   priceDisplay: string;
+  computerId?: string;
 }
 
 export interface SyncroBytAccount {
   id: string;
   fullName: string;
   email: string;
-  passwordHash?: string;
   createdAt: string;
   license: SyncroBytLicense | null;
 }
@@ -32,12 +32,44 @@ export interface AuthApiResult {
   hashSign?: AuthHashSign;
 }
 
-export interface LicenseApiResult {
+export type PaymentOrderStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PaymentOrder {
+  id: string;
+  referenceCode: string;
+  fullName: string;
+  email: string;
+  computerId: string;
+  senderPhone: string;
+  priceDisplay: string;
+  createdAt: string;
+  status: PaymentOrderStatus;
+  reviewedAt: string | null;
+  licenseKey: string | null;
+}
+
+export interface PublicPaymentConfig {
+  provider: string;
+  receiverPhone: string;
+  amountUsd: number;
+  amountIqd: number;
+  priceDisplay: string;
+  configured: boolean;
+}
+
+export interface PaymentOrderApiResult {
   ok: boolean;
   error?: string;
-  license?: SyncroBytLicense;
+  order?: PaymentOrder | null;
   account?: SyncroBytAccount;
+  payment?: PublicPaymentConfig;
   hashSign?: AuthHashSign;
+}
+
+export interface AdminOrdersApiResult {
+  ok: boolean;
+  error?: string;
+  orders?: Array<PaymentOrder & { userId: string }>;
 }
 
 export interface SignupInput {
@@ -78,36 +110,12 @@ export function resolvePortalTab(
   return requestedTab === 'login' ? 'login' : 'signup';
 }
 
-const ACCOUNTS_STORAGE_KEY = 'syncrobyt_accounts_v1';
 const SESSION_STORAGE_KEY = 'syncrobyt_session_email_v1';
 const AUTH_TOKEN_STORAGE_KEY = 'syncrobyt_auth_token_v1';
 const AUTH_HASH_SIGN_STORAGE_KEY = 'syncrobyt_auth_hash_sign_v1';
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
-}
-
-export function hashPasswordLocal(password: string): string {
-  // Lightweight deterministic obfuscation for local browser account state
-  let hash = 5381;
-  for (let i = 0; i < password.length; i++) {
-    hash = ((hash << 5) + hash) ^ password.charCodeAt(i);
-  }
-  return `sb_${(hash >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-export function generateLicenseKey(email: string, os: OsPlatform): string {
-  const seed = `${normalizeEmail(email)}:${os}:${Date.now()}`;
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < seed.length; i++) {
-    const code = seed.charCodeAt(i);
-    h1 = Math.imul(h1 ^ code, 0x01000193);
-    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b);
-  }
-  const partA = (h1 >>> 0).toString(16).toUpperCase().padStart(4, '0').slice(0, 4);
-  const partB = (h2 >>> 0).toString(16).toUpperCase().padStart(4, '0').slice(0, 4);
-  return `SYNC-2026-${partA}-${partB}`;
 }
 
 export function validateSignupInput(input: SignupInput): {
@@ -141,114 +149,6 @@ export function validateLoginInput(input: LoginInput): {
     errors.password = 'Please enter your password.';
   }
   return { valid: Object.keys(errors).length === 0, errors };
-}
-
-export function registerAccountInList(
-  accounts: SyncroBytAccount[],
-  input: SignupInput
-): {
-  ok: boolean;
-  error?: string;
-  account?: SyncroBytAccount;
-  accounts: SyncroBytAccount[];
-} {
-  const cleanEmail = normalizeEmail(input.email);
-  const existing = accounts.find((a) => normalizeEmail(a.email) === cleanEmail);
-  if (existing) {
-    return {
-      ok: false,
-      error: 'An account with this email already exists. Try signing in instead.',
-      accounts,
-    };
-  }
-
-  const account: SyncroBytAccount = {
-    id: `acc_${Date.now().toString(36)}`,
-    fullName: input.fullName.trim(),
-    email: cleanEmail,
-    passwordHash: hashPasswordLocal(input.password),
-    createdAt: new Date().toISOString(),
-    license: null,
-  };
-
-  return {
-    ok: true,
-    account,
-    accounts: [...accounts, account],
-  };
-}
-
-export function authenticateAccountInList(
-  accounts: SyncroBytAccount[],
-  input: LoginInput
-): {
-  ok: boolean;
-  error?: string;
-  account?: SyncroBytAccount;
-} {
-  const cleanEmail = normalizeEmail(input.email);
-  const found = accounts.find((a) => normalizeEmail(a.email) === cleanEmail);
-  if (!found || found.passwordHash !== hashPasswordLocal(input.password)) {
-    return {
-      ok: false,
-      error: 'Incorrect email or password.',
-    };
-  }
-  return { ok: true, account: found };
-}
-
-export function attachLicenseInList(
-  accounts: SyncroBytAccount[],
-  email: string,
-  osPlatform: OsPlatform,
-  priceDisplay: string
-): {
-  license: SyncroBytLicense;
-  accounts: SyncroBytAccount[];
-  updatedAccount: SyncroBytAccount | null;
-} {
-  const cleanEmail = normalizeEmail(email);
-  const existingAcc = accounts.find((a) => normalizeEmail(a.email) === cleanEmail);
-  const license: SyncroBytLicense = existingAcc?.license
-    ? { ...existingAcc.license, osPlatform }
-    : {
-        key: generateLicenseKey(cleanEmail, osPlatform),
-        osPlatform,
-        purchasedAt: new Date().toISOString(),
-        priceDisplay,
-      };
-
-  let updatedAccount: SyncroBytAccount | null = null;
-  const nextAccounts = accounts.map((acc) => {
-    if (normalizeEmail(acc.email) === cleanEmail) {
-      updatedAccount = { ...acc, license };
-      return updatedAccount;
-    }
-    return acc;
-  });
-
-  return { license, accounts: nextAccounts, updatedAccount };
-}
-
-export function loadStoredAccounts(): SyncroBytAccount[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(ACCOUNTS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveStoredAccounts(accounts: SyncroBytAccount[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
-  } catch {
-    // Ignore storage quota errors gracefully
-  }
 }
 
 export function loadSessionEmail(): string | null {
@@ -328,7 +228,7 @@ async function parseJsonSafe<T>(response: Response): Promise<T | null> {
 }
 
 export async function registerWithApi(
-  input: SignupInput & { pendingLicense?: SyncroBytLicense | null }
+  input: SignupInput
 ): Promise<AuthApiResult> {
   try {
     const res = await fetch('/api/auth/register', {
@@ -412,35 +312,118 @@ export async function logoutWithApi(): Promise<void> {
   }
 }
 
-export async function purchaseLicenseWithApi(
-  osPlatform: OsPlatform,
-  priceDisplay: string,
+export async function fetchPaymentConfig(): Promise<PaymentOrderApiResult> {
+  try {
+    const res = await fetch('/api/payment/config');
+    const data = await parseJsonSafe<PaymentOrderApiResult>(res);
+    if (!res.ok || !data?.ok || !data.payment) {
+      return { ok: false, error: data?.error ?? 'Could not load payment instructions.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the payment server.' };
+  }
+}
+
+export async function createPaymentOrderWithApi(
+  input: { computerId: string; senderPhone: string },
   token?: string | null
-): Promise<LicenseApiResult> {
+): Promise<PaymentOrderApiResult> {
   try {
     const activeToken = token ?? loadAuthToken();
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (activeToken) {
       headers.Authorization = `Bearer ${activeToken}`;
     }
-    const res = await fetch('/api/license', {
+    const res = await fetch('/api/payment/orders', {
       method: 'POST',
       headers,
       credentials: 'include',
-      body: JSON.stringify({ osPlatform, priceDisplay }),
+      body: JSON.stringify(input),
     });
-    const data = await parseJsonSafe<LicenseApiResult>(res);
-    if (!res.ok || !data?.ok || !data.license) {
+    const data = await parseJsonSafe<PaymentOrderApiResult>(res);
+    if (!res.ok || !data?.ok || !data.order) {
       return {
         ok: false,
-        error: data?.error ?? 'Could not issue license.',
+        error: data?.error ?? 'Could not create payment request.',
       };
     }
     return data;
   } catch {
     return {
       ok: false,
-      error: 'Unable to reach license server.',
+      error: 'Unable to reach the payment server.',
     };
   }
+}
+
+export async function fetchMyPaymentOrder(
+  token?: string | null
+): Promise<PaymentOrderApiResult> {
+  try {
+    const activeToken = token ?? loadAuthToken();
+    const headers: Record<string, string> = {};
+    if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
+    const res = await fetch('/api/payment/orders/mine', {
+      headers,
+      credentials: 'include',
+    });
+    const data = await parseJsonSafe<PaymentOrderApiResult>(res);
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error ?? 'Could not check payment status.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the payment server.' };
+  }
+}
+
+export async function fetchAdminOrders(adminSecret: string): Promise<AdminOrdersApiResult> {
+  try {
+    const res = await fetch('/api/admin/orders', {
+      headers: { Authorization: `Bearer ${adminSecret}` },
+      cache: 'no-store',
+    });
+    const data = await parseJsonSafe<AdminOrdersApiResult>(res);
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error ?? 'Could not load payment requests.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the admin server.' };
+  }
+}
+
+async function updateAdminOrder(
+  orderId: string,
+  action: 'approve' | 'reject',
+  adminSecret: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/${action}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminSecret}` },
+    });
+    const data = await parseJsonSafe<{ ok: boolean; error?: string }>(res);
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error ?? `Could not ${action} payment request.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Unable to reach the admin server.' };
+  }
+}
+
+export function approvePaymentOrder(
+  orderId: string,
+  adminSecret: string
+): Promise<{ ok: boolean; error?: string }> {
+  return updateAdminOrder(orderId, 'approve', adminSecret);
+}
+
+export function rejectPaymentOrder(
+  orderId: string,
+  adminSecret: string
+): Promise<{ ok: boolean; error?: string }> {
+  return updateAdminOrder(orderId, 'reject', adminSecret);
 }

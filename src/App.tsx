@@ -11,26 +11,25 @@ import { ModesAndPlatformsSection } from './components/ModesAndPlatformsSection'
 import { FaqAndClosingSection } from './components/FaqAndClosingSection';
 import { Footer } from './components/StudioModalsAndFooter';
 import { AccountModal, PortalTab } from './components/AccountModal';
+import { AdminDashboard } from './components/AdminDashboard';
 import { UiProvider } from './utils/i18n';
 import {
   DEMO_TRACKS,
-  LICENSE_PRICE_DISPLAY,
   MusicSource,
   OsPlatform,
   WallpaperModeId,
 } from './utils/lyricsEngine';
 import {
   AuthHashSign,
+  PaymentOrder,
   SyncroBytAccount,
-  SyncroBytLicense,
+  createPaymentOrderWithApi,
   fetchCurrentSession,
-  generateLicenseKey,
+  fetchMyPaymentOrder,
   loadAuthHashSign,
   loadAuthToken,
   loginWithApi,
   logoutWithApi,
-  normalizeEmail,
-  purchaseLicenseWithApi,
   registerWithApi,
   saveAuthHashSign,
   saveAuthToken,
@@ -48,11 +47,6 @@ function SyncroBytShell() {
   const [currentUser, setCurrentUser] = useState<SyncroBytAccount | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(() => loadAuthToken());
   const [authHashSign, setAuthHashSign] = useState<AuthHashSign | null>(() => loadAuthHashSign());
-  const [pendingGuestLicense, setPendingGuestLicense] = useState<{
-    email: string;
-    license: SyncroBytLicense;
-  } | null>(null);
-
   useEffect(() => {
     let active = true;
     const storedToken = loadAuthToken();
@@ -108,23 +102,10 @@ function SyncroBytShell() {
     email: string;
     password: string;
   }): Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> => {
-    const cleanEmail = normalizeEmail(input.email);
-    const matchingGuestLicense =
-      pendingGuestLicense && normalizeEmail(pendingGuestLicense.email) === cleanEmail
-        ? pendingGuestLicense.license
-        : null;
-
-    const result = await registerWithApi({
-      ...input,
-      pendingLicense: matchingGuestLicense,
-    });
+    const result = await registerWithApi(input);
 
     if (!result.ok || !result.account) {
       return { ok: false, error: result.error, errors: result.errors };
-    }
-
-    if (matchingGuestLicense) {
-      setPendingGuestLicense(null);
     }
 
     setCurrentUser(result.account);
@@ -165,33 +146,30 @@ function SyncroBytShell() {
   };
 
   const handleLicensePurchased = async (
-    email: string,
-    osPlatform: OsPlatform
-  ): Promise<SyncroBytLicense> => {
-    if (currentUser) {
-      const res = await purchaseLicenseWithApi(osPlatform, LICENSE_PRICE_DISPLAY, authToken);
-      if (res.ok && res.license && res.account) {
-        setCurrentUser(res.account);
-        if (res.hashSign) {
-          setAuthHashSign(res.hashSign);
-          saveAuthHashSign(res.hashSign);
-        }
-        return res.license;
-      }
-      throw new Error(res.error ?? 'Could not complete license checkout.');
+    input: { computerId: string; senderPhone: string }
+  ): Promise<PaymentOrder> => {
+    if (!currentUser) {
+      throw new Error('Sign in before creating a payment request.');
     }
 
-    const fallbackLicense: SyncroBytLicense = {
-      key: generateLicenseKey(email, osPlatform),
-      osPlatform,
-      purchasedAt: new Date().toISOString(),
-      priceDisplay: LICENSE_PRICE_DISPLAY,
-    };
-    setPendingGuestLicense({
-      email: normalizeEmail(email),
-      license: fallbackLicense,
-    });
-    return fallbackLicense;
+    const result = await createPaymentOrderWithApi(input, authToken);
+    if (!result.ok || !result.order) {
+      throw new Error(result.error ?? 'Could not create payment request.');
+    }
+    return result.order;
+  };
+
+  const handleRefreshPaymentOrder = async (): Promise<PaymentOrder | null> => {
+    const result = await fetchMyPaymentOrder(authToken);
+    if (!result.ok) {
+      throw new Error(result.error ?? 'Could not check payment status.');
+    }
+    if (result.account) setCurrentUser(result.account);
+    if (result.hashSign) {
+      setAuthHashSign(result.hashSign);
+      saveAuthHashSign(result.hashSign);
+    }
+    return result.order ?? null;
   };
 
   return (
@@ -233,6 +211,7 @@ function SyncroBytShell() {
           onLogin={handleLogin}
           onSignOut={handleSignOut}
           onLicensePurchased={handleLicensePurchased}
+          onRefreshPaymentOrder={handleRefreshPaymentOrder}
         />
       </div>
     </MotionConfig>
@@ -242,7 +221,7 @@ function SyncroBytShell() {
 export default function App() {
   return (
     <UiProvider>
-      <SyncroBytShell />
+      {window.location.pathname === '/admin' ? <AdminDashboard /> : <SyncroBytShell />}
     </UiProvider>
   );
 }

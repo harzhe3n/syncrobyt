@@ -18,3 +18,21 @@ View your app in AI Studio: https://ai.studio/apps/829114d5-798b-43ad-ba27-d0642
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+## Manual License Payments
+
+The checkout creates a pending payment request and collects the buyer's SyncroByt
+Computer ID and FIB sender phone. An admin must verify the transfer at `/admin`
+before the account receives its PC-bound activation key.
+
+Set these server-only values in `.env` (never commit that file):
+
+- `AUTH_SECRET`: a random secret of at least 32 bytes.
+- `ADMIN_SECRET`: a separate random secret of at least 32 bytes; enter it on `/admin`.
+- `FIB_RECEIVER_PHONE`: your Iraqi FIB receiver number.
+- `FIB_MIN_USD` and `FIB_MIN_IQD`: the accepted payment amounts (defaults are `$3` and `3900 IQD`).
+- `SYNCROBYT_LICENSE_PRIVATE_KEY_B64`: the existing SyncroByt ECDSA P-256 PKCS#8 private key, Base64-encoded. Keep it only in the server environment; never put it in frontend code or Git.
+
+For production, build the frontend and server, then run `npm start` behind Nginx
+so `/api/*` requests reach the Node server. Do not serve only the `dist` folder:
+the manual checkout and admin approval require the API.

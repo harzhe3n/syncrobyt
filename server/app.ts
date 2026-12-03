@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express, { Request, Response, Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,11 +10,22 @@ import {
   verifyAuthToken,
   verifySignedAuthProof,
 } from './authCrypto.ts';
-import { OsPlatform, PublicAccount, UserStore } from './userStore.ts';
+import { createLicenseKey, normalizeComputerId } from './licenseKeys.ts';
+import { PaymentOrder, PaymentOrderStore } from './paymentOrders.ts';
+import {
+  getManualPaymentConfig,
+  normalizeIraqPhone,
+  PublicPaymentConfig,
+} from './paymentConfig.ts';
+import { OsPlatform, PublicAccount, toPublicAccount, UserStore } from './userStore.ts';
 
 export interface ServerAppOptions {
   store?: UserStore;
+  orders?: PaymentOrderStore;
   secret?: string;
+  adminSecret?: string;
+  paymentConfig?: PublicPaymentConfig;
+  licenseKeyGenerator?: (computerId: string) => string;
   serveStatic?: boolean;
   distDir?: string;
 }
@@ -77,10 +89,26 @@ function buildAuthEnvelope(account: PublicAccount, secret: string) {
   return { token, hashSign };
 }
 
+function safeEqualSecret(expected: string, actual: string): boolean {
+  const expectedBuffer = Buffer.from(expected, 'utf8');
+  const actualBuffer = Buffer.from(actual, 'utf8');
+  return expectedBuffer.length === actualBuffer.length &&
+    expectedBuffer.length > 0 &&
+    crypto.timingSafeEqual(expectedBuffer, actualBuffer);
+}
+
+function publicOrder(order: PaymentOrder): Omit<PaymentOrder, 'userId'> {
+  const { userId: _userId, ...result } = order;
+  return result;
+}
+
 export function createApiRouter(options: ServerAppOptions = {}): Router {
   const router = Router();
   const store = options.store ?? new UserStore();
+  const orders = options.orders ?? new PaymentOrderStore();
   const secret = options.secret ?? getAuthSecret();
+  const adminSecret = options.adminSecret ?? process.env.ADMIN_SECRET?.trim() ?? '';
+  const paymentConfig = options.paymentConfig ?? getManualPaymentConfig();
 
   router.use(express.json());
 
@@ -89,8 +117,8 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   });
 
   router.post('/auth/register', (req: Request, res: Response) => {
-    const { fullName, email, password, pendingLicense } = req.body ?? {};
-    const result = store.register({ fullName, email, password, pendingLicense });
+    const { fullName, email, password } = req.body ?? {};
+    const result = store.register({ fullName, email, password });
     if (!result.ok || !result.account) {
       res.status(result.status).json({
         ok: false,
@@ -223,10 +251,14 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     res.status(200).json({ ok: true });
   });
 
-  router.post('/license', (req: Request, res: Response) => {
+  router.get('/payment/config', (_req: Request, res: Response) => {
+    res.status(200).json({ ok: true, payment: paymentConfig });
+  });
+
+  router.post('/payment/orders', (req: Request, res: Response) => {
     const token = extractToken(req);
     if (!token) {
-      res.status(401).json({ ok: false, error: 'Please sign in before purchasing a license.' });
+      res.status(401).json({ ok: false, error: 'Please sign in to create a payment request.' });
       return;
     }
 
@@ -236,37 +268,207 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       return;
     }
 
-    const osPlatform = req.body?.osPlatform as OsPlatform;
-    if (osPlatform !== 'windows') {
-      res.status(400).json({ ok: false, error: 'SyncroByt currently supports Windows 10/11.' });
+    if (!paymentConfig.configured) {
+      res.status(503).json({ ok: false, error: 'Manual payment is not configured yet.' });
       return;
     }
 
-    const priceDisplay = typeof req.body?.priceDisplay === 'string' && req.body.priceDisplay.trim()
-      ? req.body.priceDisplay.trim()
-      : '$3';
+    const account = store.findById(claims.sub);
+    if (!account) {
+      res.status(404).json({ ok: false, error: 'Account not found.' });
+      return;
+    }
+    if (account.license) {
+      res.status(409).json({ ok: false, error: 'This account already has an active license.' });
+      return;
+    }
 
-    const attached = store.attachLicense(claims.sub, osPlatform, priceDisplay);
-    if (!attached.ok || !attached.account || !attached.license) {
+    const computerIdInput =
+      typeof req.body?.computerId === 'string' ? req.body.computerId : '';
+    const computerId = normalizeComputerId(computerIdInput);
+    if (!computerId) {
+      res.status(400).json({ ok: false, error: 'Enter a valid SyncroByt Computer ID.' });
+      return;
+    }
+
+    const senderPhoneInput =
+      typeof req.body?.senderPhone === 'string' ? req.body.senderPhone : '';
+    const senderPhone = normalizeIraqPhone(senderPhoneInput);
+    if (!senderPhone) {
+      res.status(400).json({ ok: false, error: 'Enter a valid Iraqi mobile number used for payment.' });
+      return;
+    }
+
+    const existing = orders.findPendingForUser(account.id);
+    if (existing) {
+      if (existing.computerId !== computerId || existing.senderPhone !== senderPhone) {
+        res.status(409).json({
+          ok: false,
+          error: 'You already have a pending payment request. Refresh it or contact support before creating another.',
+        });
+        return;
+      }
+      res.status(200).json({ ok: true, order: publicOrder(existing) });
+      return;
+    }
+
+    const order = orders.create({
+      userId: account.id,
+      fullName: account.fullName,
+      email: account.email,
+      computerId,
+      senderPhone,
+      priceDisplay: paymentConfig.priceDisplay,
+    });
+    res.status(201).json({ ok: true, order: publicOrder(order) });
+  });
+
+  router.get('/payment/orders/mine', (req: Request, res: Response) => {
+    const token = extractToken(req);
+    const claims = token ? verifyAuthToken(token, secret) : null;
+    if (!claims) {
+      res.status(401).json({ ok: false, error: 'Please sign in to check your payment request.' });
+      return;
+    }
+
+    const account = store.findById(claims.sub);
+    if (!account) {
+      res.status(404).json({ ok: false, error: 'Account not found.' });
+      return;
+    }
+
+    const order = orders.latestForUser(account.id);
+    const hashSign = createSignedAuthProof(
+      {
+        id: account.id,
+        email: account.email,
+        fullName: account.fullName,
+        licenseKey: account.license?.key ?? null,
+      },
+      secret
+    );
+    res.status(200).json({
+      ok: true,
+      order: order ? publicOrder(order) : null,
+      account: toPublicAccount(account),
+      hashSign,
+    });
+  });
+
+  const authorizeAdmin = (req: Request, res: Response): boolean => {
+    if (adminSecret.length < 32) {
+      res.status(503).json({ ok: false, error: 'Admin access is not configured on the server.' });
+      return false;
+    }
+    const authorization = req.headers.authorization ?? '';
+    const supplied = authorization.startsWith('Bearer ')
+      ? authorization.slice(7).trim()
+      : '';
+    if (!safeEqualSecret(adminSecret, supplied)) {
+      res.status(401).json({ ok: false, error: 'Admin authentication failed.' });
+      return false;
+    }
+    return true;
+  };
+
+  router.get('/admin/orders', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    res.status(200).json({ ok: true, orders: orders.list() });
+  });
+
+  router.post('/admin/orders/:id/approve', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    const order = orders.findById(req.params.id);
+    if (!order) {
+      res.status(404).json({ ok: false, error: 'Payment request not found.' });
+      return;
+    }
+    if (order.status === 'approved' && order.licenseKey) {
+      res.status(200).json({ ok: true, order });
+      return;
+    }
+    if (order.status !== 'pending') {
+      res.status(409).json({ ok: false, error: 'Only pending payment requests can be approved.' });
+      return;
+    }
+
+    const account = store.findById(order.userId);
+    if (!account) {
+      res.status(404).json({ ok: false, error: 'The buyer account no longer exists.' });
+      return;
+    }
+
+    let licenseKey = account.license?.key;
+    if (account.license) {
+      if (account.license.computerId !== order.computerId || !licenseKey) {
+        res.status(409).json({ ok: false, error: 'The buyer already has a different active license.' });
+        return;
+      }
+    } else {
+      const privateKey = process.env.SYNCROBYT_LICENSE_PRIVATE_KEY_B64?.trim() ?? '';
+      if (!options.licenseKeyGenerator && !privateKey) {
+        res.status(503).json({ ok: false, error: 'License signing is not configured on the server.' });
+        return;
+      }
+      try {
+        licenseKey = options.licenseKeyGenerator
+          ? options.licenseKeyGenerator(order.computerId)
+          : createLicenseKey(order.computerId, privateKey);
+      } catch (error) {
+        console.error('Could not generate an approved SyncroByt license key:', error);
+        res.status(500).json({ ok: false, error: 'Could not generate the activation key.' });
+        return;
+      }
+    }
+
+    const attached = store.attachLicenseWithKey(
+      account.id,
+      order.computerId,
+      licenseKey,
+      order.priceDisplay
+    );
+    if (!attached.ok || !attached.license || !attached.account) {
       res.status(attached.status).json({ ok: false, error: attached.error });
       return;
     }
 
-    const hashSign = createSignedAuthProof(
-      {
-        id: attached.account.id,
-        email: attached.account.email,
-        fullName: attached.account.fullName,
-        licenseKey: attached.license.key,
-      },
-      secret
-    );
+    try {
+      const approved = orders.approve(order.id, attached.license.key);
+      if (!approved) {
+        res.status(404).json({ ok: false, error: 'Payment request not found.' });
+        return;
+      }
+      res.status(200).json({ ok: true, order: approved });
+    } catch (error) {
+      console.error('License was saved but payment request status could not be updated:', error);
+      res.status(500).json({
+        ok: false,
+        error: 'The license was saved but the payment status update failed. Retry approval to finish.',
+      });
+    }
+  });
 
-    res.status(200).json({
-      ok: true,
-      license: attached.license,
-      account: attached.account,
-      hashSign,
+  router.post('/admin/orders/:id/reject', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    try {
+      const rejected = orders.reject(req.params.id);
+      if (!rejected) {
+        res.status(404).json({ ok: false, error: 'Payment request not found.' });
+        return;
+      }
+      res.status(200).json({ ok: true, order: rejected });
+    } catch (error) {
+      res.status(409).json({
+        ok: false,
+        error: error instanceof Error ? error.message : 'Payment request cannot be rejected.',
+      });
+    }
+  });
+
+  router.post('/license', (_req: Request, res: Response) => {
+    res.status(410).json({
+      ok: false,
+      error: 'Instant license issuance is disabled. Payment must be approved by an admin.',
     });
   });
 
