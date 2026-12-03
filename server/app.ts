@@ -95,9 +95,14 @@ function setSessionCookie(res: Response, token: string): void {
   });
 }
 
-function buildAuthEnvelope(account: PublicAccount, secret: string) {
+function buildAuthEnvelope(account: PublicAccount, secret: string, deviceId?: string) {
   const token = signAuthToken(
-    { id: account.id, email: account.email, fullName: account.fullName },
+    {
+      id: account.id,
+      email: account.email,
+      fullName: account.fullName,
+      ...(deviceId ? { deviceId } : {}),
+    },
     secret
   );
   const hashSign = createSignedAuthProof(
@@ -110,6 +115,24 @@ function buildAuthEnvelope(account: PublicAccount, secret: string) {
     secret
   );
   return { token, hashSign };
+}
+
+function readDeviceMeta(req: Request): { deviceId: string; deviceName: string } {
+  const bodyDeviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+  const headerDeviceId =
+    typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'].trim() : '';
+  const queryDeviceId =
+    typeof req.query?.deviceId === 'string' ? req.query.deviceId.trim() : '';
+  const deviceId = bodyDeviceId || headerDeviceId || queryDeviceId;
+
+  const bodyDeviceName =
+    typeof req.body?.deviceName === 'string' ? req.body.deviceName.trim() : '';
+  const headerDeviceName =
+    typeof req.headers['x-device-name'] === 'string'
+      ? req.headers['x-device-name'].trim()
+      : '';
+  const deviceName = bodyDeviceName || headerDeviceName || 'Windows PC';
+  return { deviceId, deviceName };
 }
 
 function safeEqualSecret(expected: string, actual: string): boolean {
@@ -186,6 +209,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   });
   router.post('/auth/register', (req: Request, res: Response) => {
     const { fullName, email, password, phone } = req.body ?? {};
+    const { deviceId } = readDeviceMeta(req);
     const result = store.register({ fullName, email, password, phone });
     if (!result.ok || !result.account) {
       res.status(result.status).json({
@@ -196,7 +220,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       return;
     }
 
-    const { token, hashSign } = buildAuthEnvelope(result.account, secret);
+    const { token, hashSign } = buildAuthEnvelope(result.account, secret, deviceId || undefined);
     setSessionCookie(res, token);
     res.status(201).json({
       ok: true,
@@ -208,6 +232,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
 
   router.post('/auth/login', (req: Request, res: Response) => {
     const { email, password } = req.body ?? {};
+    const { deviceId, deviceName } = readDeviceMeta(req);
     const result = store.login({ email, password });
     if (!result.ok || !result.account) {
       res.status(result.status).json({
@@ -218,11 +243,31 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       return;
     }
 
-    const { token, hashSign } = buildAuthEnvelope(result.account, secret);
+    let account = result.account;
+    const { token, hashSign } = buildAuthEnvelope(account, secret, deviceId || undefined);
+
+    if (deviceId && account.license) {
+      const claims = verifyAuthToken(token, secret);
+      const bound = store.bindDesktopDevice(
+        account.id,
+        deviceId,
+        deviceName,
+        claims?.jti ?? ''
+      );
+      if (!bound.ok || !bound.account) {
+        res.status(bound.status).json({
+          ok: false,
+          error: bound.error ?? 'This account is already signed in on another device.',
+        });
+        return;
+      }
+      account = bound.account;
+    }
+
     setSessionCookie(res, token);
     res.status(200).json({
       ok: true,
-      account: result.account,
+      account,
       token,
       hashSign,
     });
@@ -249,7 +294,27 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       return;
     }
 
-    const { passwordHash: _ignored, ...account } = stored;
+    if (claims.deviceId) {
+      const { deviceId: callerDeviceId } = readDeviceMeta(req);
+      if (callerDeviceId && callerDeviceId !== claims.deviceId) {
+        res.status(401).json({ ok: false, error: 'Session belongs to another device.' });
+        return;
+      }
+      if (
+        !stored.activeDevice ||
+        stored.activeDevice.deviceId !== claims.deviceId ||
+        stored.activeDevice.sessionJti !== claims.jti
+      ) {
+        res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+        res.status(401).json({
+          ok: false,
+          error: 'This device session was signed out. Please sign in again.',
+        });
+        return;
+      }
+    }
+
+    const account = toPublicAccount(stored);
     const hashSign = createSignedAuthProof(
       {
         id: account.id,
@@ -314,9 +379,31 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     });
   });
 
-  router.post('/auth/logout', (_req: Request, res: Response) => {
+  router.post('/auth/logout', (req: Request, res: Response) => {
+    const token = extractToken(req);
+    const claims = token ? verifyAuthToken(token, secret) : null;
+    const { deviceId } = readDeviceMeta(req);
+    const targetDeviceId = claims?.deviceId || deviceId;
+    if (claims && targetDeviceId) {
+      store.clearDesktopDevice(claims.sub, targetDeviceId);
+    }
     res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
     res.status(200).json({ ok: true });
+  });
+
+  router.post('/auth/device/signout', (req: Request, res: Response) => {
+    const token = extractToken(req);
+    const claims = token ? verifyAuthToken(token, secret) : null;
+    if (!claims) {
+      res.status(401).json({ ok: false, error: 'Authentication required.' });
+      return;
+    }
+    const updated = store.clearDesktopDevice(claims.sub);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: 'Account not found.' });
+      return;
+    }
+    res.status(200).json({ ok: true, account: updated });
   });
 
   router.get('/payment/config', (_req: Request, res: Response) => {
@@ -797,11 +884,31 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       return;
     }
 
+    let finalAccount = attached.account;
+    const { deviceId: reqDeviceId, deviceName } = readDeviceMeta(req);
+    const desktopDeviceId = claims.deviceId || reqDeviceId;
+    if (desktopDeviceId) {
+      const bound = store.bindDesktopDevice(
+        account.id,
+        desktopDeviceId,
+        deviceName,
+        claims.jti
+      );
+      if (!bound.ok || !bound.account) {
+        res.status(bound.status).json({
+          ok: false,
+          error: bound.error ?? 'This account is already signed in on another device.',
+        });
+        return;
+      }
+      finalAccount = bound.account;
+    }
+
     const hashSign = createSignedAuthProof(
       {
-        id: attached.account.id,
-        email: attached.account.email,
-        fullName: attached.account.fullName,
+        id: finalAccount.id,
+        email: finalAccount.email,
+        fullName: finalAccount.fullName,
         licenseKey: attached.license.key,
       },
       secret
@@ -810,7 +917,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     res.status(200).json({
       ok: true,
       license: attached.license,
-      account: attached.account,
+      account: finalAccount,
       hashSign,
     });
   });

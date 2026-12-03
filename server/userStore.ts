@@ -14,6 +14,18 @@ export interface SyncroBytLicense {
   computerId?: string | null;
 }
 
+export interface ActiveDeviceRecord {
+  deviceId: string;
+  deviceName: string;
+  sessionJti: string;
+  signedInAt: string;
+}
+
+export interface PublicActiveDevice {
+  deviceName: string;
+  signedInAt: string;
+}
+
 export interface StoredAccount {
   id: string;
   fullName: string;
@@ -22,9 +34,12 @@ export interface StoredAccount {
   passwordHash: string;
   createdAt: string;
   license: SyncroBytLicense | null;
+  activeDevice?: ActiveDeviceRecord | null;
 }
 
-export type PublicAccount = Omit<StoredAccount, 'passwordHash'>;
+export type PublicAccount = Omit<StoredAccount, 'passwordHash' | 'activeDevice'> & {
+  activeDevice?: PublicActiveDevice | null;
+};
 
 export interface RegisterPayload {
   fullName: string;
@@ -45,8 +60,16 @@ export function normalizeEmail(email: string): string {
 }
 
 export function toPublicAccount(account: StoredAccount): PublicAccount {
-  const { passwordHash: _passwordHash, ...publicAccount } = account;
-  return publicAccount;
+  const { passwordHash: _passwordHash, activeDevice, ...rest } = account;
+  return {
+    ...rest,
+    activeDevice: activeDevice
+      ? {
+          deviceName: activeDevice.deviceName,
+          signedInAt: activeDevice.signedInAt,
+        }
+      : null,
+  };
 }
 
 export function generateServerLicenseKey(): string {
@@ -116,6 +139,79 @@ export class UserStore {
     this.accounts[idx] = { ...this.accounts[idx], phone: clean };
     this.saveToDisk();
     return true;
+  }
+
+  bindDesktopDevice(
+    userId: string,
+    deviceId: string,
+    deviceName: string,
+    sessionJti: string
+  ): {
+    ok: boolean;
+    status: number;
+    error?: string;
+    account?: PublicAccount;
+  } {
+    const idx = this.accounts.findIndex((acc) => acc.id === userId);
+    if (idx === -1) {
+      return { ok: false, status: 404, error: 'Account not found.' };
+    }
+
+    const cleanDeviceId = deviceId.trim();
+    if (!cleanDeviceId || cleanDeviceId.length < 6) {
+      return { ok: false, status: 400, error: 'Invalid device identifier.' };
+    }
+
+    const current = this.accounts[idx];
+    if (current.activeDevice && current.activeDevice.deviceId !== cleanDeviceId) {
+      return {
+        ok: false,
+        status: 409,
+        error: `This account is already signed in on another device (${current.activeDevice.deviceName}). Sign out on that device first.`,
+      };
+    }
+
+    const updated: StoredAccount = {
+      ...current,
+      activeDevice: {
+        deviceId: cleanDeviceId,
+        deviceName: deviceName.trim().slice(0, 64) || 'Windows PC',
+        sessionJti,
+        signedInAt: current.activeDevice?.deviceId === cleanDeviceId
+          ? current.activeDevice.signedInAt
+          : new Date().toISOString(),
+      },
+    };
+    this.accounts[idx] = updated;
+    this.saveToDisk();
+
+    return {
+      ok: true,
+      status: 200,
+      account: toPublicAccount(updated),
+    };
+  }
+
+  clearDesktopDevice(userId: string, onlyIfDeviceId?: string): PublicAccount | null {
+    const idx = this.accounts.findIndex((acc) => acc.id === userId);
+    if (idx === -1) return null;
+
+    const current = this.accounts[idx];
+    if (
+      onlyIfDeviceId &&
+      current.activeDevice &&
+      current.activeDevice.deviceId !== onlyIfDeviceId
+    ) {
+      return toPublicAccount(current);
+    }
+
+    const updated: StoredAccount = {
+      ...current,
+      activeDevice: null,
+    };
+    this.accounts[idx] = updated;
+    this.saveToDisk();
+    return toPublicAccount(updated);
   }
 
   register(input: RegisterPayload): {

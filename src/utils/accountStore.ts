@@ -8,6 +8,11 @@ export interface SyncroBytLicense {
   computerId?: string | null;
 }
 
+export interface ActiveDeviceInfo {
+  deviceName: string;
+  signedInAt: string;
+}
+
 export interface SyncroBytAccount {
   id: string;
   fullName: string;
@@ -15,6 +20,7 @@ export interface SyncroBytAccount {
   phone?: string;
   createdAt: string;
   license: SyncroBytLicense | null;
+  activeDevice?: ActiveDeviceInfo | null;
 }
 
 export interface AuthHashSign {
@@ -574,5 +580,29 @@ export async function redeemActivationCodeWithApi(
     return data;
   } catch {
     return { ok: false, error: 'Unable to reach the activation server.' };
+  }
+}
+
+export async function disconnectDeviceWithApi(
+  token?: string | null
+): Promise<AuthApiResult> {
+  try {
+    const activeToken = token ?? loadAuthToken();
+    const headers: Record<string, string> = {};
+    if (activeToken) {
+      headers.Authorization = `Bearer ${activeToken}`;
+    }
+    const res = await fetch('/api/auth/device/signout', {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+    });
+    const data = await parseJsonSafe<AuthApiResult>(res);
+    if (!res.ok || !data?.ok || !data.account) {
+      return { ok: false, error: data?.error ?? 'Could not sign out active device.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach authentication server.' };
   }
 }

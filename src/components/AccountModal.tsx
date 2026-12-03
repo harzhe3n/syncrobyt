@@ -61,6 +61,7 @@ interface AccountModalProps {
   ) => Promise<PaymentOrder>;
   onRefreshPaymentOrder: () => Promise<PaymentOrder | null>;
   onRedeemCode?: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  onDisconnectDevice?: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const AccountModal: React.FC<AccountModalProps> = ({
@@ -76,6 +77,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onLicensePurchased,
   onRefreshPaymentOrder,
   onRedeemCode,
+  onDisconnectDevice,
 }) => {
   const { t } = useUi();
   const [activeTab, setActiveTab] = useState<PortalTab>(() =>
@@ -112,6 +114,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [redeemCodeInput, setRedeemCodeInput] = useState('');
   const [redeemError, setRedeemError] = useState<string | null>(null);
   const [isRedeemingCode, setIsRedeemingCode] = useState(false);
+  const [isDisconnectingDevice, setIsDisconnectingDevice] = useState(false);
 
   useEffect(() => {
     setOsPlatform(defaultOs);
@@ -609,6 +612,35 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           )}
                           <span>{copiedKey ? 'Copied' : 'Copy'}</span>
                         </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/55 px-3.5 py-2 text-xs">
+                        <div className="min-w-0">
+                          <p className="text-white/55">Desktop limit: 1 signed-in device</p>
+                          <p className="font-mono text-white/90 truncate">
+                            {currentUser.activeDevice
+                              ? `Active: ${currentUser.activeDevice.deviceName}`
+                              : 'No PC signed in right now'}
+                          </p>
+                        </div>
+                        {currentUser.activeDevice && onDisconnectDevice && (
+                          <button
+                            type="button"
+                            disabled={isDisconnectingDevice}
+                            onClick={async () => {
+                              if (isDisconnectingDevice) return;
+                              setIsDisconnectingDevice(true);
+                              try {
+                                await onDisconnectDevice();
+                              } finally {
+                                setIsDisconnectingDevice(false);
+                              }
+                            }}
+                            className="rounded-full border border-white/15 px-3 py-1 text-[11px] font-medium text-white/80 hover:text-white hover:border-white/30 disabled:opacity-60 cursor-pointer shrink-0"
+                          >
+                            {isDisconnectingDevice ? 'Signing out…' : 'Sign out PC'}
+                          </button>
+                        )}
                       </div>
 
                       <div className="pt-1">

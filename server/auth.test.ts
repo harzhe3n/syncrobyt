@@ -547,3 +547,135 @@ test('admin can generate standalone activation codes and users can redeem them o
     assert.equal(directJson.account.license.key, directJson.code.code);
   });
 });
+
+test('enforces strictly one signed-in desktop device per licensed account', async () => {
+  await withServer(async (baseUrl) => {
+    const createRes = await fetch(`${baseUrl}/api/admin/accounts/free`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${TEST_ADMIN_SECRET}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        fullName: 'Single Device Owner',
+        email: 'owner@syncrobyt.app',
+        password: 'password123',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+
+    // 1. Device 1 signs in cleanly and locks the single device slot
+    const dev1Res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'owner@syncrobyt.app',
+        password: 'password123',
+        deviceId: 'DEV-DEVICE000001',
+        deviceName: 'Owner-PC',
+      }),
+    });
+    assert.equal(dev1Res.status, 200);
+    const dev1Json = (await dev1Res.json()) as {
+      token: string;
+      account: { activeDevice?: { deviceName: string } | null };
+    };
+    assert.equal(dev1Json.account.activeDevice?.deviceName, 'Owner-PC');
+
+    // 2. Friend on Device 2 is blocked while Device 1 is signed in
+    const dev2Blocked = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'owner@syncrobyt.app',
+        password: 'password123',
+        deviceId: 'DEV-DEVICE000002',
+        deviceName: 'Friend-PC',
+      }),
+    });
+    assert.equal(dev2Blocked.status, 409);
+
+    // 3. Copying Device 1's session token to Device 2 fails /auth/me check
+    const stolenCheck = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${dev1Json.token}`,
+        'X-Device-Id': 'DEV-DEVICE000002',
+      },
+    });
+    assert.equal(stolenCheck.status, 401);
+
+    // 4. Device 1 itself verifies cleanly
+    const dev1Me = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${dev1Json.token}`,
+        'X-Device-Id': 'DEV-DEVICE000001',
+      },
+    });
+    assert.equal(dev1Me.status, 200);
+
+    // 5. Disconnecting the active device invalidates Device 1's token and allows Device 2 to sign in
+    const webLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'owner@syncrobyt.app',
+        password: 'password123',
+      }),
+    });
+    assert.equal(webLogin.status, 200);
+    const { token: webToken } = (await webLogin.json()) as { token: string };
+
+    const disconnectRes = await fetch(`${baseUrl}/api/auth/device/signout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${webToken}` },
+    });
+    assert.equal(disconnectRes.status, 200);
+
+    const dev1AfterDisconnect = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${dev1Json.token}`,
+        'X-Device-Id': 'DEV-DEVICE000001',
+      },
+    });
+    assert.equal(dev1AfterDisconnect.status, 401);
+
+    const dev2Res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'owner@syncrobyt.app',
+        password: 'password123',
+        deviceId: 'DEV-DEVICE000002',
+        deviceName: 'Friend-PC',
+      }),
+    });
+    assert.equal(dev2Res.status, 200);
+    const dev2Json = (await dev2Res.json()) as {
+      token: string;
+      account: { activeDevice?: { deviceName: string } | null };
+    };
+    assert.equal(dev2Json.account.activeDevice?.deviceName, 'Friend-PC');
+
+    // 6. Signing out from Device 2 frees the slot again
+    const logoutDev2 = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${dev2Json.token}`,
+        'X-Device-Id': 'DEV-DEVICE000002',
+      },
+    });
+    assert.equal(logoutDev2.status, 200);
+
+    const dev1ReLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'owner@syncrobyt.app',
+        password: 'password123',
+        deviceId: 'DEV-DEVICE000001',
+        deviceName: 'Owner-PC',
+      }),
+    });
+    assert.equal(dev1ReLogin.status, 200);
+  });
+});

@@ -24,6 +24,7 @@ import {
   PaymentOrder,
   SyncroBytAccount,
   createPaymentOrderWithApi,
+  disconnectDeviceWithApi,
   fetchCurrentSession,
   fetchMyPaymentOrder,
   loadAuthHashSign,
@@ -91,22 +92,8 @@ function SyncroBytShell() {
         saveSessionEmail(null);
       }
     });
-    const handleRedeemCode = async (
-    code: string
-  ): Promise<{ ok: boolean; error?: string }> => {
-    const result = await redeemActivationCodeWithApi(code, authToken);
-    if (!result.ok || !result.account) {
-      return { ok: false, error: result.error };
-    }
-    setCurrentUser(result.account);
-    if (result.hashSign) {
-      setAuthHashSign(result.hashSign);
-      saveAuthHashSign(result.hashSign);
-    }
-    return { ok: true };
-  };
 
-  return () => {
+    return () => {
       active = false;
     };
   }, []);
@@ -222,6 +209,15 @@ function SyncroBytShell() {
     return { ok: true };
   };
 
+  const handleDisconnectDevice = async (): Promise<{ ok: boolean; error?: string }> => {
+    const result = await disconnectDeviceWithApi(authToken);
+    if (!result.ok || !result.account) {
+      return { ok: false, error: result.error };
+    }
+    setCurrentUser(result.account);
+    return { ok: true };
+  };
+
   return (
     <MotionConfig reducedMotion="never">
       <div className="min-h-screen bg-[#FAFAFC] dark:bg-black text-zinc-950 dark:text-white flex flex-col transition-colors duration-300">
@@ -264,6 +260,7 @@ function SyncroBytShell() {
           onLicensePurchased={handleLicensePurchased}
           onRefreshPaymentOrder={handleRefreshPaymentOrder}
           onRedeemCode={handleRedeemCode}
+          onDisconnectDevice={handleDisconnectDevice}
         />
       </div>
     </MotionConfig>
