@@ -92,6 +92,7 @@ export interface TranslationPack {
     myAccount: string;
     fullName: string;
     email: string;
+    phoneNumber: string;
     password: string;
     signOut: string;
     completeOrder: string;
@@ -246,6 +247,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       myAccount: 'My Account',
       fullName: 'Full name',
       email: 'Email address',
+      phoneNumber: 'Phone number',
       password: 'Password',
       signOut: 'Sign Out',
       completeOrder: 'Complete Purchase',
@@ -399,6 +401,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       myAccount: 'هەژمارەکەم',
       fullName: 'ناوی تەواو',
       email: 'ئیمەیڵ',
+      phoneNumber: 'ژمارەی مۆبایل',
       password: 'وشەی نهێنی',
       signOut: 'چوونەدەرەوە',
       completeOrder: 'تەواوکردنی کڕین',
@@ -552,6 +555,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       myAccount: 'حسابي',
       fullName: 'الاسم الكامل',
       email: 'البريد الإلكتروني',
+      phoneNumber: 'رقم الهاتف',
       password: 'كلمة المرور',
       signOut: 'تسجيل الخروج',
       completeOrder: 'إتمام الشراء',

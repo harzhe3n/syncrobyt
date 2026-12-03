@@ -7,16 +7,18 @@ import {
   resolvePortalTab,
 } from './accountStore';
 
-test('validateSignupInput enforces name, email, and 6-char password', () => {
-  const bad = validateSignupInput({ fullName: 'A', email: 'invalid', password: '123' });
+test('validateSignupInput enforces name, email, Iraqi phone, and 6-char password', () => {
+  const bad = validateSignupInput({ fullName: 'A', email: 'invalid', phone: '123', password: '123' });
   assert.equal(bad.valid, false);
   assert.ok(bad.errors.fullName);
   assert.ok(bad.errors.email);
+  assert.ok(bad.errors.phone);
   assert.ok(bad.errors.password);
 
   const good = validateSignupInput({
     fullName: 'Araz',
     email: 'araz@syncrobyt.app',
+    phone: '0750 123 4567',
     password: 'secretpassword',
   });
   assert.equal(good.valid, true);

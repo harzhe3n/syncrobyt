@@ -33,6 +33,7 @@ async function withServer(
     adminSecret: TEST_ADMIN_SECRET,
     paymentConfig: {
       provider: 'FIB',
+      qrCodeUrl: '/fib-qr.png',
       receiverPhone: '+964 751 532 3868',
       amountUsd: 3,
       amountIqd: 3900,
@@ -126,21 +127,32 @@ test('accounts only receive a license after an admin approves a pending payment 
       body: JSON.stringify({
         fullName: 'Araz Harzhen',
         email: 'Araz@SyncroByt.app',
+        phone: '0751 532 3868',
         password: 'supersecretpassword',
       }),
     });
     assert.equal(regRes.status, 201);
     const regJson = (await regRes.json()) as {
       ok: boolean;
-      account: { id: string; email: string; passwordHash?: string; license: null };
+      account: { id: string; email: string; phone?: string; passwordHash?: string; license: null };
       token: string;
       hashSign: { algorithm: string; payloadHash: string; issuedAt: string; signature: string };
     };
     assert.equal(regJson.ok, true);
     assert.equal(regJson.account.email, 'araz@syncrobyt.app');
+    assert.equal(regJson.account.phone, '7515323868');
     assert.equal(regJson.account.passwordHash, undefined);
     assert.ok(regJson.token.includes('.'));
     assert.equal(regJson.hashSign.algorithm, 'HMAC-SHA256');
+
+    const configRes = await fetch(`${baseUrl}/api/payment/config`);
+    assert.equal(configRes.status, 200);
+    const configJson = (await configRes.json()) as {
+      ok: boolean;
+      payment: { qrCodeUrl: string; receiverPhone?: string };
+    };
+    assert.equal(configJson.payment.qrCodeUrl, '/fib-qr.png');
+    assert.equal(configJson.payment.receiverPhone, undefined);
 
     const setCookie = regRes.headers.get('set-cookie');
     assert.ok(setCookie && setCookie.includes('sb_session='));
@@ -152,10 +164,24 @@ test('accounts only receive a license after an admin approves a pending payment 
       body: JSON.stringify({
         fullName: 'Another',
         email: 'araz@syncrobyt.app',
+        phone: '0750 999 8877',
         password: 'otherpassword',
       }),
     });
     assert.equal(dupRes.status, 409);
+
+    // 2b. Duplicate phone registration returns 409
+    const dupPhoneRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Another Phone',
+        email: 'other@syncrobyt.app',
+        phone: '+964 751 532 3868',
+        password: 'otherpassword',
+      }),
+    });
+    assert.equal(dupPhoneRes.status, 409);
 
     // 3. Login with wrong password fails with 401
     const badLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
@@ -224,6 +250,17 @@ test('accounts only receive a license after an admin approves a pending payment 
       body: JSON.stringify({ computerId: 'not-a-computer-id', senderPhone: '07515323868' }),
     });
     assert.equal(invalidOrder.status, 400);
+
+    // 8b. Purchasing with a different phone number than the registered account phone is rejected (403).
+    const wrongPhoneOrder = await fetch(`${baseUrl}/api/payment/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${loginJson.token}`,
+      },
+      body: JSON.stringify({ senderPhone: '0750 111 2233' }),
+    });
+    assert.equal(wrongPhoneOrder.status, 403);
 
     // 9. A valid request without Computer ID remains pending and does not issue a license.
     const orderRes = await fetch(`${baseUrl}/api/payment/orders`, {
@@ -444,6 +481,7 @@ test('admin can generate standalone activation codes and users can redeem them o
       body: JSON.stringify({
         fullName: 'User One',
         email: 'user1@syncrobyt.app',
+        phone: '0750 222 3344',
         password: 'password123',
       }),
     });
@@ -476,6 +514,7 @@ test('admin can generate standalone activation codes and users can redeem them o
       body: JSON.stringify({
         fullName: 'User Two',
         email: 'user2@syncrobyt.app',
+        phone: '0750 333 4455',
         password: 'password123',
       }),
     });

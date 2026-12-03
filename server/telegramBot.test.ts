@@ -27,6 +27,7 @@ test('Telegram bot notifies admin, ignores strangers, approves pending orders, a
   const reg = userStore.register({
     fullName: 'Ari Karim',
     email: 'ari@syncrobyt.app',
+    phone: '0750 111 2233',
     password: 'password123',
   });
   assert.ok(reg.account);
@@ -65,6 +66,8 @@ test('Telegram bot notifies admin, ignores strangers, approves pending orders, a
   assert.ok(apiCalls[0].url.endsWith('/sendMessage'));
   assert.equal(apiCalls[0].body.chat_id, '777777');
   assert.match(String(apiCalls[0].body.text), new RegExp(order.referenceCode));
+  assert.match(String(apiCalls[0].body.text), /Phone Number: 07501112233/);
+  assert.match(String(apiCalls[0].body.text), /Status: Pending/);
 
   const deps = {
     config,
@@ -114,6 +117,10 @@ test('Telegram bot notifies admin, ignores strangers, approves pending orders, a
   assert.equal(approvedOrder?.status, 'approved');
   assert.match(approvedOrder?.licenseKey ?? '', /^SYNC-2026-/);
   assert.equal(userStore.findById(reg.account.id)?.license?.key, approvedOrder?.licenseKey);
+  const editedCall = apiCalls.find((c) => c.url.endsWith('/editMessageText'));
+  assert.ok(editedCall);
+  assert.match(String(editedCall.body.text), /Phone Number: 07501112233/);
+  assert.match(String(editedCall.body.text), /Status: Activated/);
 
   // 4. Admin can generate an activation code from /code command
   const beforeCalls = apiCalls.length;

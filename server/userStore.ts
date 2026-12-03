@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hashPassword, verifyPassword } from './authCrypto.ts';
+import { normalizeIraqPhone } from './paymentConfig.ts';
 
 export type OsPlatform = 'windows';
 
@@ -17,6 +18,7 @@ export interface StoredAccount {
   id: string;
   fullName: string;
   email: string;
+  phone?: string;
   passwordHash: string;
   createdAt: string;
   license: SyncroBytLicense | null;
@@ -28,6 +30,7 @@ export interface RegisterPayload {
   fullName: string;
   email: string;
   password: string;
+  phone?: string;
 }
 
 export interface LoginPayload {
@@ -95,8 +98,24 @@ export class UserStore {
     return this.accounts.find((acc) => normalizeEmail(acc.email) === clean);
   }
 
+  findByPhone(phone: string): StoredAccount | undefined {
+    const clean = normalizeIraqPhone(phone);
+    if (!clean) return undefined;
+    return this.accounts.find((acc) => normalizeIraqPhone(acc.phone) === clean);
+  }
+
   findById(id: string): StoredAccount | undefined {
     return this.accounts.find((acc) => acc.id === id);
+  }
+
+  attachPhone(userId: string, phone: string): boolean {
+    const clean = normalizeIraqPhone(phone);
+    if (!clean) return false;
+    const idx = this.accounts.findIndex((acc) => acc.id === userId);
+    if (idx === -1) return false;
+    this.accounts[idx] = { ...this.accounts[idx], phone: clean };
+    this.saveToDisk();
+    return true;
   }
 
   register(input: RegisterPayload): {
@@ -106,7 +125,7 @@ export class UserStore {
     errors?: Record<string, string>;
     account?: PublicAccount;
   } {
-    return this.createAccount(input, null);
+    return this.createAccount(input, null, true);
   }
 
   registerWithLicense(input: RegisterPayload, license: SyncroBytLicense): {
@@ -116,10 +135,14 @@ export class UserStore {
     errors?: Record<string, string>;
     account?: PublicAccount;
   } {
-    return this.createAccount(input, license);
+    return this.createAccount(input, license, false);
   }
 
-  private createAccount(input: RegisterPayload, license: SyncroBytLicense | null): {
+  private createAccount(
+    input: RegisterPayload,
+    license: SyncroBytLicense | null,
+    requirePhone: boolean
+  ): {
     ok: boolean;
     status: number;
     error?: string;
@@ -129,6 +152,8 @@ export class UserStore {
     const errors: Record<string, string> = {};
     const fullName = typeof input.fullName === 'string' ? input.fullName.trim() : '';
     const rawEmail = typeof input.email === 'string' ? input.email.trim() : '';
+    const rawPhone = typeof input.phone === 'string' ? input.phone.trim() : '';
+    const cleanPhone = normalizeIraqPhone(rawPhone);
     const password = typeof input.password === 'string' ? input.password : '';
 
     if (fullName.length < 2) {
@@ -136,6 +161,9 @@ export class UserStore {
     }
     if (!rawEmail || !EMAIL_REGEX.test(rawEmail)) {
       errors.email = 'Please enter a valid email address.';
+    }
+    if ((requirePhone || rawPhone.length > 0) && !cleanPhone) {
+      errors.phone = 'Please enter a valid Iraqi mobile number (e.g. 0750 123 4567).';
     }
     if (password.length < 6) {
       errors.password = 'Password must be at least 6 characters.';
@@ -158,11 +186,20 @@ export class UserStore {
         error: 'An account with this email already exists. Try signing in instead.',
       };
     }
+    if (cleanPhone && this.findByPhone(cleanPhone)) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'An account with this phone number already exists.',
+        errors: { phone: 'This phone number is already linked to another account.' },
+      };
+    }
 
     const created: StoredAccount = {
       id: `acc_${crypto.randomUUID()}`,
       fullName,
       email: cleanEmail,
+      ...(cleanPhone ? { phone: cleanPhone } : {}),
       passwordHash: hashPassword(password),
       createdAt: new Date().toISOString(),
       license,

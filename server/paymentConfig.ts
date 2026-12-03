@@ -1,10 +1,14 @@
 export interface PublicPaymentConfig {
   provider: string;
-  receiverPhone: string;
+  qrCodeUrl: string;
   amountUsd: number;
   amountIqd: number;
   priceDisplay: string;
   configured: boolean;
+}
+
+export interface ServerPaymentConfig extends PublicPaymentConfig {
+  receiverPhone: string;
 }
 
 export function normalizeIraqPhone(raw: string | null | undefined): string | null {
@@ -23,10 +27,16 @@ export function normalizeIraqPhone(raw: string | null | undefined): string | nul
   return local.length === 10 && local.startsWith('7') ? local : null;
 }
 
+export function formatIraqPhoneLocal(raw: string | null | undefined): string {
+  const normalized = normalizeIraqPhone(raw);
+  return normalized ? `0${normalized}` : (raw?.trim() ?? '');
+}
+
 export function getManualPaymentConfig(
   env: NodeJS.ProcessEnv = process.env
-): PublicPaymentConfig {
+): ServerPaymentConfig {
   const receiver = normalizeIraqPhone(env.FIB_RECEIVER_PHONE);
+  const qrCodeUrl = env.FIB_QR_URL?.trim() || '/fib-qr.png';
   const parsedUsd = Number(env.FIB_MIN_USD);
   const parsedIqd = Number(env.FIB_MIN_IQD);
   const amountUsd = Number.isFinite(parsedUsd) && parsedUsd > 0 ? parsedUsd : 3;
@@ -34,12 +44,26 @@ export function getManualPaymentConfig(
 
   return {
     provider: 'FIB',
+    qrCodeUrl,
     receiverPhone: receiver
       ? `+964 ${receiver.slice(0, 3)} ${receiver.slice(3, 6)} ${receiver.slice(6)}`
       : '',
     amountUsd,
     amountIqd,
     priceDisplay: `$${amountUsd} / ${amountIqd.toLocaleString('en-US')} IQD`,
-    configured: Boolean(receiver),
+    configured: Boolean(qrCodeUrl || receiver),
+  };
+}
+
+export function toPublicPaymentConfig(
+  config: PublicPaymentConfig | ServerPaymentConfig
+): PublicPaymentConfig {
+  return {
+    provider: config.provider,
+    qrCodeUrl: config.qrCodeUrl,
+    amountUsd: config.amountUsd,
+    amountIqd: config.amountIqd,
+    priceDisplay: config.priceDisplay,
+    configured: config.configured,
   };
 }

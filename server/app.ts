@@ -28,6 +28,8 @@ import {
   getManualPaymentConfig,
   normalizeIraqPhone,
   PublicPaymentConfig,
+  ServerPaymentConfig,
+  toPublicPaymentConfig,
 } from './paymentConfig.ts';
 import {
   generateServerLicenseKey,
@@ -47,7 +49,7 @@ export interface ServerAppOptions {
   fibWebhookSecret?: string;
   telegramConfig?: TelegramBotConfig;
   enableTelegramPolling?: boolean;
-  paymentConfig?: PublicPaymentConfig;
+  paymentConfig?: PublicPaymentConfig | ServerPaymentConfig;
   licenseKeyGenerator?: (computerId: string) => string;
   serveStatic?: boolean;
   distDir?: string;
@@ -185,8 +187,8 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     res.redirect(302, installerUrl);
   });
   router.post('/auth/register', (req: Request, res: Response) => {
-    const { fullName, email, password } = req.body ?? {};
-    const result = store.register({ fullName, email, password });
+    const { fullName, email, password, phone } = req.body ?? {};
+    const result = store.register({ fullName, email, password, phone });
     if (!result.ok || !result.account) {
       res.status(result.status).json({
         ok: false,
@@ -322,7 +324,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   router.get('/payment/config', (_req: Request, res: Response) => {
     res.status(200).json({
       ok: true,
-      payment: paymentConfig,
+      payment: toPublicPaymentConfig(paymentConfig),
       fibWebhookConfigured: fibWebhookSecret.length >= 16,
       telegramBotConfigured: telegramConfig.configured,
     });
@@ -367,12 +369,42 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       }
     }
 
+    const accountPhone = normalizeIraqPhone(account.phone);
     const senderPhoneInput =
-      typeof req.body?.senderPhone === 'string' ? req.body.senderPhone : '';
-    const senderPhone = normalizeIraqPhone(senderPhoneInput);
-    if (!senderPhone) {
-      res.status(400).json({ ok: false, error: 'Enter a valid Iraqi mobile number used for payment.' });
-      return;
+      typeof req.body?.senderPhone === 'string' ? req.body.senderPhone.trim() : '';
+
+    let senderPhone: string | null = null;
+    if (accountPhone) {
+      if (senderPhoneInput.length > 0) {
+        const parsedSender = normalizeIraqPhone(senderPhoneInput);
+        if (!parsedSender) {
+          res.status(400).json({ ok: false, error: 'Enter a valid Iraqi mobile number.' });
+          return;
+        }
+        if (parsedSender !== accountPhone) {
+          res.status(403).json({
+            ok: false,
+            error: 'Only the phone number registered on your account can be used to buy a subscription.',
+          });
+          return;
+        }
+      }
+      senderPhone = accountPhone;
+    } else {
+      senderPhone = normalizeIraqPhone(senderPhoneInput);
+      if (!senderPhone) {
+        res.status(400).json({ ok: false, error: 'Enter a valid Iraqi mobile number used for payment.' });
+        return;
+      }
+      const ownerWithPhone = store.findByPhone(senderPhone);
+      if (ownerWithPhone && ownerWithPhone.id !== account.id) {
+        res.status(409).json({
+          ok: false,
+          error: 'Only the phone number registered on your account can be used to buy a subscription.',
+        });
+        return;
+      }
+      store.attachPhone(account.id, senderPhone);
     }
 
     const existing = orders.findPendingForUser(account.id);
@@ -805,7 +837,11 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
         const generated = activationCodes.generate({ note, redeemedByEmail: targetAccount.email });
         const attached = store.attachLicenseWithKey(targetAccount.id, null, generated.code, 'Telegram Activation');
         if (!attached.ok) return { ok: false, error: attached.error ?? 'Could not activate account.' };
-        return { ok: true, code: generated.code };
+        return {
+          ok: true,
+          code: generated.code,
+          ...(targetAccount.phone ? { phone: `0${targetAccount.phone}` } : {}),
+        };
       },
     });
   }

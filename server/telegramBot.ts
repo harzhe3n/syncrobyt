@@ -1,4 +1,5 @@
 import { ActivationCodeStore } from './activationCodes.ts';
+import { formatIraqPhoneLocal } from './paymentConfig.ts';
 import { PaymentOrder, PaymentOrderStore } from './paymentOrders.ts';
 
 export interface TelegramBotConfig {
@@ -37,7 +38,7 @@ export interface TelegramBotDeps {
   activateEmailDirect?: (
     email: string,
     note: string
-  ) => { ok: true; code: string } | { ok: false; error: string };
+  ) => { ok: true; code: string; phone?: string } | { ok: false; error: string };
   fetchImpl?: typeof fetch;
 }
 
@@ -63,17 +64,23 @@ function isAuthorizedChat(chatId: number | string | undefined, allowed: string[]
   return allowed.includes(String(chatId));
 }
 
+function formatOrderStatus(status: PaymentOrder['status']): string {
+  if (status === 'approved') return 'Activated';
+  if (status === 'rejected') return 'Rejected';
+  return 'Pending';
+}
+
 function formatOrderMessage(order: PaymentOrder, header = 'New SyncroByt Payment Request'): string {
   return [
     header,
     '',
     `Name: ${order.fullName}`,
     `Email: ${order.email}`,
-    `Sender Phone: ${order.senderPhone}`,
+    `Phone Number: ${formatIraqPhoneLocal(order.senderPhone)}`,
     `Amount: ${order.priceDisplay}`,
     `Reference: ${order.referenceCode}`,
     `Order ID: ${order.id}`,
-    `Status: ${order.status.toUpperCase()}`,
+    `Status: ${formatOrderStatus(order.status)}`,
   ].join('\n');
 }
 
@@ -202,7 +209,7 @@ export async function handleTelegramUpdate(
           {
             chat_id: cq.message.chat.id,
             message_id: cq.message.message_id,
-            text: `${formatOrderMessage(approved.order, 'APPROVED — SyncroByt Subscription')}\nLicense Key: ${approved.order.licenseKey ?? ''}`,
+            text: `${formatOrderMessage(approved.order, 'SyncroByt Subscription Activated')}\nLicense Key: ${approved.order.licenseKey ?? ''}`,
           },
           fetchImpl
         );
@@ -319,7 +326,12 @@ export async function handleTelegramUpdate(
           {
             chat_id: chatId,
             text: res.ok
-              ? `Activated ${targetEmail}\nCode: ${res.code}`
+              ? [
+                  `Activated ${targetEmail}`,
+                  ...(res.phone ? [`Phone Number: ${res.phone}`] : []),
+                  'Status: Activated',
+                  `Code: ${res.code}`,
+                ].join('\n')
               : `Failed: ${res.error}`,
           },
           fetchImpl

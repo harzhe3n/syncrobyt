@@ -134,6 +134,7 @@ function SyncroBytShell() {
   const handleSignup = async (input: {
     fullName: string;
     email: string;
+    phone: string;
     password: string;
   }): Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> => {
     const result = await registerWithApi(input);

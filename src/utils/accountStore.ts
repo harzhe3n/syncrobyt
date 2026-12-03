@@ -12,6 +12,7 @@ export interface SyncroBytAccount {
   id: string;
   fullName: string;
   email: string;
+  phone?: string;
   createdAt: string;
   license: SyncroBytLicense | null;
 }
@@ -50,7 +51,7 @@ export interface PaymentOrder {
 
 export interface PublicPaymentConfig {
   provider: string;
-  receiverPhone: string;
+  qrCodeUrl: string;
   amountUsd: number;
   amountIqd: number;
   priceDisplay: string;
@@ -108,6 +109,7 @@ export interface SignupInput {
   fullName: string;
   email: string;
   password: string;
+  phone: string;
 }
 
 export interface LoginInput {
@@ -150,6 +152,26 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+export function normalizeIraqPhone(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const digits = raw
+    .replace(/[\u0660-\u0669]/g, (char) => String(char.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (char) => String(char.charCodeAt(0) - 0x06f0))
+    .replace(/\D/g, '');
+
+  let local = digits;
+  if (local.startsWith('00964')) local = local.slice(5);
+  else if (local.startsWith('964')) local = local.slice(3);
+  else if (local.startsWith('0')) local = local.slice(1);
+
+  return local.length === 10 && local.startsWith('7') ? local : null;
+}
+
+export function formatIraqPhoneLocal(raw: string | null | undefined): string {
+  const normalized = normalizeIraqPhone(raw);
+  return normalized ? `0${normalized}` : (raw?.trim() ?? '');
+}
+
 export function validateSignupInput(input: SignupInput): {
   valid: boolean;
   errors: Record<string, string>;
@@ -161,6 +183,9 @@ export function validateSignupInput(input: SignupInput): {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!input.email || !emailRegex.test(input.email.trim())) {
     errors.email = 'Please enter a valid email address.';
+  }
+  if (!normalizeIraqPhone(input.phone)) {
+    errors.phone = 'Please enter a valid Iraqi mobile number (e.g. 0750 123 4567).';
   }
   if (!input.password || input.password.length < 6) {
     errors.password = 'Password must be at least 6 characters.';
@@ -427,7 +452,7 @@ export async function fetchAdminOrders(adminSecret: string): Promise<AdminOrders
 }
 
 export async function createFreeAccountWithApi(
-  input: SignupInput & { computerId?: string | null },
+  input: Omit<SignupInput, 'phone'> & { phone?: string; computerId?: string | null },
   adminSecret: string
 ): Promise<AdminFreeAccountApiResult> {
   try {

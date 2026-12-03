@@ -26,7 +26,9 @@ import {
   SyncroBytAccount,
   SyncroBytLicense,
   fetchPaymentConfig,
+  formatIraqPhoneLocal,
   getVisiblePortalTabs,
+  normalizeIraqPhone,
   resolvePortalTab,
   validateLoginInput,
   validateSignupInput,
@@ -46,6 +48,7 @@ interface AccountModalProps {
   onSignup: (input: {
     fullName: string;
     email: string;
+    phone: string;
     password: string;
   }) => Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> | { ok: boolean; error?: string; errors?: Record<string, string> };
   onLogin: (input: {
@@ -84,6 +87,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Auth fields
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [authErrors, setAuthErrors] = useState<Record<string, string>>({});
   const [authFormError, setAuthFormError] = useState<string | null>(null);
@@ -127,7 +131,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setPassword('');
       setIssuedLicense(null);
       setPaymentOrder(null);
-      setSenderPhone('');
+      setSenderPhone(currentUser?.phone ? formatIraqPhoneLocal(currentUser.phone) : '');
       setPaymentConfig(null);
       setPaymentConfigError(null);
       setRedeemCodeInput('');
@@ -146,6 +150,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     if (currentUser) {
       setCheckoutName(currentUser.fullName);
       setCheckoutEmail(currentUser.email);
+      if (currentUser.phone) {
+        setSenderPhone(formatIraqPhoneLocal(currentUser.phone));
+      }
       if (pendingCheckoutAfterAuth) {
         setActiveTab('checkout');
         setPendingCheckoutAfterAuth(false);
@@ -153,7 +160,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     } else if (activeTab === 'checkout' || activeTab === 'account') {
       setActiveTab('login');
     }
-  }, [currentUser?.email, currentUser?.fullName, currentUser, activeTab, pendingCheckoutAfterAuth]);
+  }, [currentUser?.email, currentUser?.fullName, currentUser?.phone, currentUser, activeTab, pendingCheckoutAfterAuth]);
 
   useEffect(() => {
     if (!isOpen || !currentUser || activeTab !== 'checkout') return;
@@ -225,6 +232,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     if (nextTab === 'checkout' && currentUser) {
       setCheckoutName(currentUser.fullName);
       setCheckoutEmail(currentUser.email);
+      if (currentUser.phone) {
+        setSenderPhone(formatIraqPhoneLocal(currentUser.phone));
+      }
     }
   };
 
@@ -234,7 +244,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setAuthFormError(null);
 
     if (activeTab === 'signup') {
-      const validation = validateSignupInput({ fullName, email, password });
+      const validation = validateSignupInput({ fullName, email, phone, password });
       if (!validation.valid) {
         setAuthErrors(validation.errors);
         return;
@@ -242,7 +252,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setAuthErrors({});
       setIsSubmittingAuth(true);
       try {
-        const result = await onSignup({ fullName, email, password });
+        const result = await onSignup({ fullName, email, phone, password });
         if (!result.ok) {
           if (result.errors) setAuthErrors(result.errors);
           setAuthFormError(result.error ?? 'Could not create account.');
@@ -250,6 +260,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           setPassword('');
           setCheckoutName(fullName.trim());
           setCheckoutEmail(email.trim());
+          setSenderPhone(formatIraqPhoneLocal(phone));
           setActiveTab(pendingCheckoutAfterAuth ? 'checkout' : 'account');
           setPendingCheckoutAfterAuth(false);
         }
@@ -293,8 +304,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setCheckoutErrors(validation.errors);
       return;
     }
-    const senderDigits = senderPhone.replace(/\D/g, '').replace(/^(?:00964|964|0)/, '');
-    if (!/^7\d{9}$/.test(senderDigits)) {
+    const accountLockedPhone = currentUser?.phone ? normalizeIraqPhone(currentUser.phone) : null;
+    const effectivePhone = accountLockedPhone
+      ? formatIraqPhoneLocal(accountLockedPhone)
+      : senderPhone;
+    const normalizedSender = normalizeIraqPhone(effectivePhone);
+    if (!normalizedSender) {
       setCheckoutErrors({ senderPhone: 'Enter the Iraqi mobile number used to send payment.' });
       return;
     }
@@ -302,7 +317,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setIsSubmittingCheckout(true);
     try {
       const order = await onLicensePurchased({
-        senderPhone,
+        senderPhone: effectivePhone,
       });
       setPaymentOrder(order);
     } catch (err) {
@@ -521,6 +536,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <p className="text-xs text-white/52 truncate">
                           {currentUser.email}
                         </p>
+                        {currentUser.phone && (
+                          <p className="text-[11px] font-mono text-white/45 truncate">
+                            {formatIraqPhoneLocal(currentUser.phone)}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <button
@@ -730,6 +750,31 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     )}
                   </div>
 
+                  {activeTab === 'signup' && (
+                    <div>
+                      <label
+                        htmlFor="account-phone"
+                        className="block text-xs text-zinc-600 dark:text-white/60 mb-1.5"
+                      >
+                        {t.modal.phoneNumber}
+                      </label>
+                      <input
+                        id="account-phone"
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="0750 123 4567"
+                        autoComplete="tel"
+                        className="w-full rounded-xl border border-black/15 dark:border-white/14 bg-zinc-50 dark:bg-black/90 px-3.5 py-2.5 text-sm text-zinc-950 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-white/28 focus:border-[#8B5CF6] focus:outline-none transition-colors"
+                      />
+                      {authErrors.phone && (
+                        <p role="alert" className="mt-1 text-xs text-rose-500 dark:text-rose-400">
+                          {authErrors.phone}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   <div>
                     <label
                       htmlFor="account-password"
@@ -799,8 +844,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <div>
                           <p className="text-sm font-semibold text-white">Payment request created</p>
                           <p className="mt-1 text-xs text-white/65">
-                            Send the exact amount below. Include the reference in the transfer note if FIB allows it.
+                            Scan the FIB QR code below and send the exact amount from your registered phone number.
                           </p>
+                        </div>
+                        <div className="mx-auto w-fit rounded-2xl bg-white p-2.5 shadow-md">
+                          <img
+                            src={paymentConfig?.qrCodeUrl ?? '/fib-qr.png'}
+                            alt="FIB Payment QR Code"
+                            className="h-36 w-36 object-contain"
+                          />
                         </div>
                         <div className="grid gap-2 text-sm">
                           <div className="flex justify-between gap-3">
@@ -810,18 +862,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           <div className="flex justify-between gap-3">
                             <span className="text-white/55">Amount</span>
                             <span className="font-semibold text-white">{paymentOrder.priceDisplay}</span>
-                          </div>
-                          <div className="flex justify-between gap-3 items-center">
-                            <span className="text-white/55">Receiver</span>
-                            <button
-                              type="button"
-                              onClick={() => paymentConfig?.receiverPhone && handleCopyKey(paymentConfig.receiverPhone)}
-                              className="inline-flex items-center gap-1.5 font-mono text-white hover:text-[#E9D5FF] cursor-pointer"
-                              title="Copy receiver phone"
-                            >
-                              <span>{paymentConfig?.receiverPhone ?? 'Loading…'}</span>
-                              {paymentConfig?.receiverPhone && <Copy className="h-3 w-3 text-[#C084FC]" />}
-                            </button>
                           </div>
                           <div className="flex justify-between gap-3 items-center">
                             <span className="text-white/55">Payment reference</span>
@@ -836,12 +876,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             </button>
                           </div>
                           <div className="flex justify-between gap-3">
-                            <span className="text-white/55">Your sender number</span>
-                            <span className="font-mono text-white">{paymentOrder.senderPhone}</span>
+                            <span className="text-white/55">Registered phone</span>
+                            <span className="font-mono text-white">
+                              {formatIraqPhoneLocal(paymentOrder.senderPhone)}
+                            </span>
                           </div>
                         </div>
                         <p className="text-xs text-white/60">
-                          Status: <span className="font-semibold text-amber-300">Pending admin activation</span> — once an admin verifies your payment, your subscription &amp; Windows download will unlock here automatically.
+                          Status: <span className="font-semibold text-amber-300">Pending</span> — once an admin activates your subscription, your license &amp; Windows download will unlock here automatically.
                         </p>
                       </div>
                       {checkoutFormError && (
@@ -888,15 +930,19 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </div>
 
                       {paymentConfig?.configured && (
-                        <div className="rounded-xl border border-white/10 bg-black/50 px-3.5 py-3 text-xs">
-                          <p className="font-semibold text-white">
-                            Pay {paymentConfig.priceDisplay} with {paymentConfig.provider}
+                        <div className="rounded-2xl border border-white/10 bg-black/50 px-3.5 py-3.5 text-center space-y-2.5">
+                          <p className="text-xs font-semibold text-white">
+                            Scan QR to pay {paymentConfig.priceDisplay} with {paymentConfig.provider}
                           </p>
-                          <p className="mt-1 text-white/60">
-                            Transfer to <span className="font-mono text-[#E9D5FF]">{paymentConfig.receiverPhone}</span>
-                          </p>
-                          <p className="mt-1 text-white/45">
-                            Create a request below first to receive your payment reference.
+                          <div className="mx-auto w-fit rounded-2xl bg-white p-2.5 shadow-md">
+                            <img
+                              src={paymentConfig.qrCodeUrl}
+                              alt="FIB Payment QR Code"
+                              className="h-36 w-36 object-contain"
+                            />
+                          </div>
+                          <p className="text-[11px] text-white/50">
+                            Create your request below to submit for admin activation.
                           </p>
                         </div>
                       )}
@@ -906,16 +952,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           htmlFor="checkout-sender-phone"
                           className="block text-xs text-white/60 mb-1.5"
                         >
-                          Phone number you’ll pay from
+                          Registered phone number for subscription
                         </label>
                         <input
                           id="checkout-sender-phone"
                           type="tel"
-                          value={senderPhone}
-                          onChange={(e) => setSenderPhone(e.target.value)}
+                          value={currentUser.phone ? formatIraqPhoneLocal(currentUser.phone) : senderPhone}
+                          readOnly={Boolean(currentUser.phone)}
+                          onChange={(e) => {
+                            if (!currentUser.phone) setSenderPhone(e.target.value);
+                          }}
                           placeholder="07XX XXX XXXX"
                           autoComplete="tel"
-                          className="w-full rounded-xl border border-white/14 bg-black/90 px-3.5 py-2.5 text-sm text-white placeholder:text-white/28 focus:border-[#A855F7] focus:outline-none transition-colors"
+                          className={`w-full rounded-xl border border-white/14 bg-black/90 px-3.5 py-2.5 text-sm font-mono text-white placeholder:text-white/28 focus:border-[#A855F7] focus:outline-none transition-colors ${
+                            currentUser.phone ? 'opacity-80 cursor-not-allowed' : ''
+                          }`}
                         />
                         {checkoutErrors.senderPhone && (
                           <p role="alert" className="mt-1 text-xs text-rose-400">
@@ -923,7 +974,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </p>
                         )}
                         <p className="mt-1 text-[11px] text-white/45">
-                          No Computer ID needed — once you pay, sign in inside SyncroByt to unlock automatically.
+                          Only your registered account phone number can be used to purchase a subscription.
                         </p>
                       </div>
 
@@ -940,7 +991,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       )}
                       {paymentConfig?.configured && (
                         <p className="text-xs text-white/55">
-                          After you create a request, the site will show the FIB number and a reference to include with your transfer.
+                          After sending {paymentConfig.priceDisplay} via the FIB QR code, submit this request so an admin can activate your account.
                         </p>
                       )}
 
