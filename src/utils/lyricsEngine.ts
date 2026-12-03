@@ -18,7 +18,7 @@ export type WallpaperModeId =
 
 export type StyleCategoryId = 'kinetic' | 'scenes' | 'phone' | 'classic';
 export type MusicSource = 'spotify' | 'apple_music';
-export type OsPlatform = 'macos' | 'windows';
+export type OsPlatform = 'windows';
 
 export interface LyricLine {
   id: string;
@@ -448,8 +448,8 @@ export function validateCheckoutForm(input: CheckoutFormInput): {
     errors.email = 'Please enter a valid email address.';
   }
 
-  if (!['macos', 'windows'].includes(input.osPlatform)) {
-    errors.osPlatform = 'Please select macOS or Windows.';
+  if (input.osPlatform !== 'windows') {
+    errors.osPlatform = 'SyncroByt currently supports Windows 10/11.';
   }
 
   return {

@@ -80,7 +80,7 @@ test('attachLicenseInList assigns formatted SyncroByt license key to account', (
   assert.equal(res.updatedAccount?.license?.key, res.license.key);
   assert.equal(res.updatedAccount?.license?.osPlatform, 'windows');
   assert.equal(res.updatedAccount?.license?.priceDisplay, '$3');
-  assert.match(generateLicenseKey('test@example.com', 'macos'), /^SYNC-2026-/);
+  assert.match(generateLicenseKey('test@example.com', 'windows'), /^SYNC-2026-/);
 });
 
 test('checkout tab only appears when user is logged in', () => {

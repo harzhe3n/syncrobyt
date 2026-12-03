@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Laptop, Monitor, MousePointerClick } from 'lucide-react';
+import { ArrowUpRight, Monitor, MousePointerClick } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
   LICENSE_PRICE_DISPLAY,
@@ -343,21 +343,10 @@ export const ModesAndPlatformsSection: React.FC<ModesAndPlatformsSectionProps> =
                   whileHover={{ scale: 1.03, y: -2 }}
                   whileTap={{ scale: 0.96 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#8B5CF6] text-white hover:bg-[#7C3AED] text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_28px_rgba(139,92,246,0.38)]"
+                  className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#8B5CF6] text-white hover:bg-[#7C3AED] text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_28px_rgba(139,92,246,0.38)]"
                 >
                   <Monitor className="h-4 w-4" />
                   <span>{t.licenseSection.getWin}</span>
-                </motion.button>
-                <motion.button
-                  type="button"
-                  onClick={() => onOpenCheckout('macos')}
-                  whileHover={{ scale: 1.03, y: -2 }}
-                  whileTap={{ scale: 0.96 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-zinc-800 dark:hover:bg-[#E9D5FF] text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Laptop className="h-4 w-4" />
-                  <span>{t.licenseSection.getMac}</span>
                 </motion.button>
               </div>
             </div>

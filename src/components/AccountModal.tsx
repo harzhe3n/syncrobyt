@@ -257,7 +257,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   const headerSubtitle =
     activeTab === 'checkout' && currentUser
-      ? `${LICENSE_PRICE_DISPLAY} ${t.licenseSection.oneTime} · Windows & macOS`
+      ? `${LICENSE_PRICE_DISPLAY} ${t.licenseSection.oneTime} · Windows 10/11`
       : currentUser
       ? t.modal.oneTimeLicense
       : pendingCheckoutAfterAuth
@@ -454,32 +454,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadInstaller('macos')}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          {downloadedOs === 'macos' ? (
-                            <>
-                              <Check className="h-3.5 w-3.5" />
-                              <span>macOS Ready</span>
-                            </>
-                          ) : (
-                            <>
-                              <Download className="h-3.5 w-3.5" />
-                              <span>Get for macOS</span>
-                            </>
-                          )}
-                        </button>
+                      <div className="pt-1">
                         <button
                           type="button"
                           onClick={() => handleDownloadInstaller('windows')}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/18 bg-white/[0.04] hover:bg-white/[0.1] text-white py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
                         >
                           {downloadedOs === 'windows' ? (
                             <>
-                              <Check className="h-3.5 w-3.5 text-[#C084FC]" />
+                              <Check className="h-3.5 w-3.5 text-[#7C3AED]" />
                               <span>Windows Ready</span>
                             </>
                           ) : (
@@ -504,7 +487,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           No active license yet
                         </p>
                         <p className="mt-1 text-xs text-white/55 leading-relaxed">
-                          Unlock SyncroByt once for {LICENSE_PRICE_DISPLAY} and your key stays saved to this account for macOS and Windows.
+                          Unlock SyncroByt once for {LICENSE_PRICE_DISPLAY} and your key stays saved to this account for Windows 10/11.
                         </p>
                       </div>
                       <button
@@ -663,7 +646,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                               SyncroByt Lifetime License
                             </p>
                             <p className="text-[11px] text-white/50">
-                              macOS &amp; Windows 10/11 · 2 devices
+                              Windows 10/11 · Lifetime PC License
                             </p>
                           </div>
                         </div>
@@ -673,32 +656,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </span>
                           <p className="text-[10px] text-[#C084FC]">one-time</p>
                         </div>
-                      </div>
-
-                      {/* OS Selector */}
-                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full border border-white/12 bg-black/80">
-                        {(
-                          [
-                            { id: 'macos', label: 'macOS' },
-                            { id: 'windows', label: 'Windows' },
-                          ] as const
-                        ).map((os) => {
-                          const isSelected = osPlatform === os.id;
-                          return (
-                            <button
-                              key={os.id}
-                              type="button"
-                              onClick={() => setOsPlatform(os.id)}
-                              className={`py-2 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer ${
-                                isSelected
-                                  ? 'bg-[#8B5CF6]/55 border border-[#C084FC]/55 text-white shadow-[0_0_18px_rgba(139,92,246,0.35)]'
-                                  : 'border border-transparent text-white/60 hover:text-white'
-                              }`}
-                            >
-                              {os.label}
-                            </button>
-                          );
-                        })}
                       </div>
 
                       <div>
@@ -783,7 +740,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             <span>SyncroByt Unlocked</span>
                           </div>
                           <span className="font-mono text-xs text-white/60">
-                            {osPlatform === 'macos' ? 'macOS' : 'Windows'}
+                            Windows 10/11
                           </span>
                         </div>
 
@@ -809,32 +766,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadInstaller('macos')}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
-                          >
-                            {downloadedOs === 'macos' ? (
-                              <>
-                                <Check className="h-3.5 w-3.5" />
-                                <span>macOS Ready</span>
-                              </>
-                            ) : (
-                              <>
-                                <Download className="h-3.5 w-3.5" />
-                                <span>Get for macOS</span>
-                              </>
-                            )}
-                          </button>
+                        <div>
                           <button
                             type="button"
                             onClick={() => handleDownloadInstaller('windows')}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/18 bg-white/[0.04] hover:bg-white/[0.1] text-white py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
                           >
                             {downloadedOs === 'windows' ? (
                               <>
-                                <Check className="h-3.5 w-3.5 text-[#C084FC]" />
+                                <Check className="h-3.5 w-3.5 text-[#7C3AED]" />
                                 <span>Windows Ready</span>
                               </>
                             ) : (

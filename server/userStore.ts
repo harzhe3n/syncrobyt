@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hashPassword, verifyPassword } from './authCrypto.ts';
 
-export type OsPlatform = 'macos' | 'windows';
+export type OsPlatform = 'windows';
 
 export interface SyncroBytLicense {
   key: string;
@@ -143,7 +143,7 @@ export class UserStore {
       input.pendingLicense &&
       typeof input.pendingLicense.key === 'string' &&
       /^SYNC-2026-[A-F0-9]{4}-[A-F0-9]{4}$/i.test(input.pendingLicense.key) &&
-      (input.pendingLicense.osPlatform === 'macos' || input.pendingLicense.osPlatform === 'windows')
+      (input.pendingLicense.osPlatform === 'windows')
         ? input.pendingLicense
         : null;
 

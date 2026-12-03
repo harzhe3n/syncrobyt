@@ -71,7 +71,6 @@ export interface TranslationPack {
     heading: string;
     oneTime: string;
     description: string;
-    getMac: string;
     getWin: string;
   };
   faqSection: {
@@ -123,7 +122,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       headlineTop: ['Lyrics', 'that', 'float'],
       headlineBottom: ['over', 'your', 'screen.'],
       subtitle:
-        'Live click-through lyrics synced automatically from Spotify and Apple Music across 14 customizable visual modes. Built for Windows and macOS.',
+        'Live click-through lyrics synced automatically from Spotify and Apple Music across 14 customizable visual modes. Built natively for Windows 10/11.',
       getSyncroByt: 'Get SyncroByt',
       createAccount: 'Create Account',
       myAccount: 'My Account',
@@ -182,7 +181,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
         c2Meta: 'Spotify & Apple Music · Local Sync',
         c3Title: 'Featherlight Engine',
         c3Body: 'Runs natively around 2% GPU with Eco, Balanced, and Smooth refresh modes, hiding automatically when music pauses.',
-        c3Meta: '~2% GPU · Native Windows & macOS',
+        c3Meta: '~2% GPU · Native Windows 10/11',
       },
     },
     licenseSection: {
@@ -190,8 +189,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'One app. Zero subscriptions.',
       oneTime: 'one-time',
       description:
-        'Includes Windows 10/11 and macOS (14+) installers, all 14 customizable lyric modes, full Kurdish & Arabic font support, and activations for up to two devices.',
-      getMac: 'Get for macOS',
+        'Includes the Windows 10/11 installer, all 14 customizable lyric modes, full Kurdish & Arabic font support, and hardware-bound activation for your PC.',
       getWin: 'Get for Windows',
     },
     faqSection: {
@@ -273,7 +271,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       headlineTop: ['تێکستی', 'گۆرانی', 'بە زیندوویی'],
       headlineBottom: ['لەسەر', 'شاشەکەت', 'دەدرەوشێتەوە.'],
       subtitle:
-        'تێکستی گۆرانی هاوکاتکراو بە شێوەی خۆکار لە Spotify و Apple Music بە ١٤ شێوازی جووڵاو و جوان بۆ ویندۆز و ماک، بێ ئەوەی ڕێگری لە کلیککردن بکات.',
+        'تێکستی گۆرانی هاوکاتکراو بە شێوەی خۆکار لە Spotify و Apple Music بە ١٤ شێوازی جووڵاو و جوان بۆ ویندۆز ١٠/١١، بێ ئەوەی ڕێگری لە کلیککردن بکات.',
       getSyncroByt: 'SyncroByt بەدەستبهێنە',
       createAccount: 'هەژمار دروستبکە',
       myAccount: 'هەژمارەکەم',
@@ -332,7 +330,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
         c2Meta: 'Spotify و Apple Music · هاوکاتکردنی خۆکار',
         c3Title: 'بزوێنەری زۆر سووک',
         c3Body: 'بە نزیکەی ٢٪ کارتی گرافیک کار دەکات بە دۆخی Eco و Balanced و Smooth و کاتێک گۆرانی دەوەستێت خۆکار ون دەبێت.',
-        c3Meta: '~٢٪ GPU · ویندۆز و ماک',
+        c3Meta: '~٢٪ GPU · ویندۆز ١٠/١١',
       },
     },
     licenseSection: {
@@ -340,8 +338,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'یەک بەرنامە. بێ ئابوونەی مانگانە.',
       oneTime: 'تەنها یەکجار',
       description:
-        'پێکدێت لە داگرتنی ویندۆز ١٠/١١ و ماک، هەموو ١٤ شێوازە جووڵاوەکان، پشتگیری تەواوی فۆنتی کوردی و عەرەبی، و کاراکردن بۆ دوو ئامێر.',
-      getMac: 'داگرتن بۆ ماک',
+        'پێکدێت لە داگرتنی ویندۆز ١٠/١١، هەموو ١٤ شێوازە جووڵاوەکان، پشتگیری تەواوی فۆنتی کوردی و عەرەبی، و کاراکردن بۆ کۆمپیوتەرەکەت.',
       getWin: 'داگرتن بۆ ویندۆز',
     },
     faqSection: {
@@ -423,7 +420,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       headlineTop: ['كلمات', 'تطفو', 'بأناقة'],
       headlineBottom: ['فوق', 'شاشتك', 'مباشرة.'],
       subtitle:
-        'كلمات أغانٍ متزامنة تلقائياً من Spotify و Apple Music بـ 14 نمطاً بصرياً قابلاً للتخصيص الكامل لنظامي Windows و macOS دون اعتراض نقرات الماوس.',
+        'كلمات أغانٍ متزامنة تلقائياً من Spotify و Apple Music بـ 14 نمطاً بصرياً قابلاً للتخصيص الكامل لنظام Windows 10/11 دون اعتراض نقرات الماوس.',
       getSyncroByt: 'احصل على SyncroByt',
       createAccount: 'إنشاء حساب',
       myAccount: 'حسابي',
@@ -482,7 +479,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
         c2Meta: 'Spotify و Apple Music · مزامنة محلية',
         c3Title: 'محرك فائق الخفة',
         c3Body: 'يعمل بكفاءة عالية بأقل من 2% من معالج الرسوميات مع أوضاع Eco و Balanced و Smooth ويختفي تلقائياً عند التوقف.',
-        c3Meta: '~2% GPU · لنظامي Windows و macOS',
+        c3Meta: '~2% GPU · لنظام Windows 10/11',
       },
     },
     licenseSection: {
@@ -490,8 +487,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'تطبيق واحد. بلا اشتراكات.',
       oneTime: 'دفعة واحدة',
       description:
-        'يتضمن مثبتات Windows 10/11 و macOS (+14)، جميع أنماط الكلمات الـ 14 القابلة للتخصيص، دعم كامل للخطوط العربية والكردية، وتفعيل لجهازين.',
-      getMac: 'احصل على نسخة macOS',
+        'يتضمن مثبت Windows 10/11، جميع أنماط الكلمات الـ 14 القابلة للتخصيص، دعم كامل للخطوط العربية والكردية، وتفعيل لجهازك.',
       getWin: 'احصل على نسخة Windows',
     },
     faqSection: {

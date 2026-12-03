@@ -237,8 +237,8 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     }
 
     const osPlatform = req.body?.osPlatform as OsPlatform;
-    if (osPlatform !== 'macos' && osPlatform !== 'windows') {
-      res.status(400).json({ ok: false, error: 'Please select macOS or Windows.' });
+    if (osPlatform !== 'windows') {
+      res.status(400).json({ ok: false, error: 'SyncroByt currently supports Windows 10/11.' });
       return;
     }
 

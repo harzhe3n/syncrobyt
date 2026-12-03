@@ -60,7 +60,7 @@ test('WALLPAPER_MODES, pricing, and translations define all 14 real SyncroByt mo
 });
 
 test('validateCheckoutForm rejects invalid inputs and accepts valid inputs', () => {
-  const bad = validateCheckoutForm({ fullName: '', email: 'nope', osPlatform: 'macos' });
+  const bad = validateCheckoutForm({ fullName: '', email: 'nope', osPlatform: 'windows' });
   assert.equal(bad.valid, false);
   assert.ok(bad.errors.fullName);
   assert.ok(bad.errors.email);
