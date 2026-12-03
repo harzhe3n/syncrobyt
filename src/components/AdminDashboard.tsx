@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import {
+  ActivationCodeRecord,
   approvePaymentOrder,
   createFreeAccountWithApi,
+  fetchAdminCodes,
   fetchAdminOrders,
+  generateAdminCode,
   PaymentOrder,
   rejectPaymentOrder,
 } from '../utils/accountStore';
@@ -32,19 +35,71 @@ export const AdminDashboard: React.FC = () => {
     email: string;
     key: string;
   } | null>(null);
+  const [activationCodes, setActivationCodes] = useState<ActivationCodeRecord[]>([]);
+  const [codeForm, setCodeForm] = useState<{ email: string; note: string }>({
+    email: '',
+    note: '',
+  });
+  const [isGeneratingCode, setIsGeneratingCode] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [lastGeneratedCode, setLastGeneratedCode] = useState<{
+    code: string;
+    activatedAccount: boolean;
+  } | null>(null);
+  const [copiedValue, setCopiedValue] = useState<string | null>(null);
+
+  const handleCopy = (val: string) => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(val).catch(() => {});
+    }
+    setCopiedValue(val);
+    window.setTimeout(() => setCopiedValue(null), 1600);
+  };
 
   const loadOrders = async (secret: string) => {
     setIsLoading(true);
     setError(null);
-    const result = await fetchAdminOrders(secret);
+    const [ordersResult, codesResult] = await Promise.all([
+      fetchAdminOrders(secret),
+      fetchAdminCodes(secret),
+    ]);
     setIsLoading(false);
-    if (!result.ok || !result.orders) {
-      setError(result.error ?? 'Could not load payment requests.');
+    if (!ordersResult.ok || !ordersResult.orders) {
+      setError(ordersResult.error ?? 'Could not load payment requests.');
       return false;
     }
-    setOrders(result.orders);
+    setOrders(ordersResult.orders);
+    if (codesResult.ok && codesResult.codes) {
+      setActivationCodes(codesResult.codes);
+    }
     setAdminSecret(secret);
     return true;
+  };
+
+  const handleGenerateCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isGeneratingCode) return;
+    setIsGeneratingCode(true);
+    setCodeError(null);
+    setLastGeneratedCode(null);
+    const result = await generateAdminCode(
+      {
+        email: codeForm.email.trim() || undefined,
+        note: codeForm.note.trim() || undefined,
+      },
+      adminSecret
+    );
+    setIsGeneratingCode(false);
+    if (!result.ok || !result.code) {
+      setCodeError(result.error ?? 'Could not generate activation code.');
+      return;
+    }
+    setLastGeneratedCode({
+      code: result.code.code,
+      activatedAccount: Boolean(result.activatedAccount),
+    });
+    setCodeForm({ email: '', note: '' });
+    await loadOrders(adminSecret);
   };
 
   const handleLogin = async (event: React.FormEvent) => {
@@ -169,6 +224,10 @@ export const AdminDashboard: React.FC = () => {
                   setAdminSecret('');
                   setSecretInput('');
                   setOrders([]);
+                  setActivationCodes([]);
+                  setCodeForm({ email: '', note: '' });
+                  setCodeError(null);
+                  setLastGeneratedCode(null);
                   setFreeAccountForm({ fullName: '', email: '', password: '' });
                   setFreeAccountError(null);
                   setFreeAccountResult(null);
@@ -189,6 +248,102 @@ export const AdminDashboard: React.FC = () => {
 
         {adminSecret && (
           <div className="space-y-8">
+            <section className="rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.04] p-5">
+              <h2 className="text-lg font-semibold">Generate activation code</h2>
+              <p className="mt-1 text-sm text-white/55">
+                Generate a ready-to-use activation code (or enter a user’s email to activate their account directly).
+              </p>
+              <form onSubmit={handleGenerateCode} className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="text-xs text-white/65">
+                  Buyer email (optional)
+                  <input
+                    type="email"
+                    value={codeForm.email}
+                    onChange={(event) =>
+                      setCodeForm({ ...codeForm, email: event.target.value })
+                    }
+                    placeholder="Leave blank for standalone code"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400"
+                  />
+                </label>
+                <label className="text-xs text-white/65">
+                  Note (optional)
+                  <input
+                    type="text"
+                    value={codeForm.note}
+                    onChange={(event) =>
+                      setCodeForm({ ...codeForm, note: event.target.value })
+                    }
+                    placeholder="e.g. FIB transfer / VIP gift"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={isGeneratingCode}
+                  className="rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-black hover:bg-emerald-300 disabled:opacity-60 sm:col-span-2 sm:justify-self-start cursor-pointer"
+                >
+                  {isGeneratingCode ? 'Generating…' : 'Generate activation code'}
+                </button>
+              </form>
+              {codeError && (
+                <p role="alert" className="mt-3 text-sm text-rose-300">
+                  {codeError}
+                </p>
+              )}
+              {lastGeneratedCode && (
+                <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300/25 bg-black/50 p-4 text-sm">
+                  <div>
+                    <p className="font-semibold text-emerald-200">
+                      {lastGeneratedCode.activatedAccount
+                        ? 'Activation code generated & account activated.'
+                        : 'Activation code generated (ready to redeem).'}
+                    </p>
+                    <p className="mt-1 font-mono text-base text-white">{lastGeneratedCode.code}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(lastGeneratedCode.code)}
+                    className="rounded-full border border-emerald-400/35 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/15 cursor-pointer"
+                  >
+                    {copiedValue === lastGeneratedCode.code ? 'Copied' : 'Copy code'}
+                  </button>
+                </div>
+              )}
+              {activationCodes.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-white/45">
+                    Generated codes ({activationCodes.length})
+                  </p>
+                  <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                    {activationCodes.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-mono font-semibold text-violet-200">{entry.code}</span>
+                          {entry.note && <span className="text-white/45">· {entry.note}</span>}
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                          <span className={entry.redeemedByEmail ? 'text-white/55' : 'text-emerald-300'}>
+                            {entry.redeemedByEmail ? `Used by ${entry.redeemedByEmail}` : 'Unused'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(entry.code)}
+                            className="rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] text-white/80 hover:bg-white/10 cursor-pointer"
+                          >
+                            {copiedValue === entry.code ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+
             <section className="rounded-2xl border border-violet-300/20 bg-violet-300/[0.04] p-5">
               <h2 className="text-lg font-semibold">Create a free account and license</h2>
               <p className="mt-1 text-sm text-white/55">
@@ -252,7 +407,16 @@ export const AdminDashboard: React.FC = () => {
                 <div role="status" className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] p-4 text-sm">
                   <p className="font-semibold text-emerald-200">Free account and activation key created.</p>
                   <p className="mt-2 text-white/65">Account: {freeAccountResult.email}</p>
-                  <p className="mt-2 break-all font-mono text-emerald-100">{freeAccountResult.key}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <p className="break-all font-mono text-emerald-100">{freeAccountResult.key}</p>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(freeAccountResult.key)}
+                      className="rounded-full border border-emerald-400/35 px-3 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/15 cursor-pointer"
+                    >
+                      {copiedValue === freeAccountResult.key ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                   <p className="mt-2 text-xs text-white/50">
                     Give the customer their login details and this key through a secure channel.
                   </p>

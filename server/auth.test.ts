@@ -11,7 +11,9 @@ import {
   verifyPassword,
   verifySignedAuthProof,
 } from './authCrypto.ts';
+import { ActivationCodeStore } from './activationCodes.ts';
 import { createServerApp } from './app.ts';
+import { ProcessedFibTxStore } from './fibPayment.ts';
 import { PaymentOrderStore } from './paymentOrders.ts';
 import { UserStore } from './userStore.ts';
 
@@ -25,6 +27,8 @@ async function withServer(
   const app = createServerApp({
     store,
     orders: new PaymentOrderStore(null),
+    processedFibStore: new ProcessedFibTxStore(null),
+    activationCodes: new ActivationCodeStore(null),
     secret: TEST_SECRET,
     adminSecret: TEST_ADMIN_SECRET,
     paymentConfig: {
@@ -389,5 +393,106 @@ test('admin can create a free customer account without requiring a Computer ID',
       body: JSON.stringify(body),
     });
     assert.equal(duplicate.status, 409);
+  });
+});
+
+test('admin can generate standalone activation codes and users can redeem them once', async () => {
+  await withServer(async (baseUrl) => {
+    const genRes = await fetch(`${baseUrl}/api/admin/codes`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${TEST_ADMIN_SECRET}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ note: 'Launch gift' }),
+    });
+    assert.equal(genRes.status, 201);
+    const genJson = (await genRes.json()) as {
+      ok: boolean;
+      activatedAccount: boolean;
+      code: { code: string; note: string; redeemedByEmail: string | null };
+    };
+    assert.equal(genJson.ok, true);
+    assert.equal(genJson.activatedAccount, false);
+    assert.match(genJson.code.code, /^SYNC-2026-[A-F0-9]{4}-[A-F0-9]{4}$/);
+    assert.equal(genJson.code.redeemedByEmail, null);
+
+    const listRes = await fetch(`${baseUrl}/api/admin/codes`, {
+      headers: { Authorization: `Bearer ${TEST_ADMIN_SECRET}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listJson = (await listRes.json()) as { codes: Array<{ code: string }> };
+    assert.equal(listJson.codes.length, 1);
+
+    const u1 = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'User One',
+        email: 'user1@syncrobyt.app',
+        password: 'password123',
+      }),
+    });
+    const { token: token1 } = (await u1.json()) as { token: string };
+
+    const redeemRes = await fetch(`${baseUrl}/api/license/redeem`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token1}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ code: genJson.code.code }),
+    });
+    assert.equal(redeemRes.status, 200);
+    const redeemJson = (await redeemRes.json()) as {
+      ok: boolean;
+      license: { key: string };
+      account: { license: { key: string } };
+      hashSign: { signature: string };
+    };
+    assert.equal(redeemJson.ok, true);
+    assert.equal(redeemJson.license.key, genJson.code.code);
+    assert.equal(redeemJson.account.license.key, genJson.code.code);
+    assert.ok(redeemJson.hashSign.signature);
+
+    // Second user cannot reuse the same code
+    const u2 = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'User Two',
+        email: 'user2@syncrobyt.app',
+        password: 'password123',
+      }),
+    });
+    const { token: token2 } = (await u2.json()) as { token: string };
+
+    const reuseRes = await fetch(`${baseUrl}/api/license/redeem`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token2}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ code: genJson.code.code }),
+    });
+    assert.equal(reuseRes.status, 409);
+
+    // Admin can also generate a code directly for user2's email
+    const directRes = await fetch(`${baseUrl}/api/admin/codes`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${TEST_ADMIN_SECRET}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email: 'user2@syncrobyt.app', note: 'Direct FIB' }),
+    });
+    assert.equal(directRes.status, 201);
+    const directJson = (await directRes.json()) as {
+      activatedAccount: boolean;
+      account: { license: { key: string } };
+      code: { code: string };
+    };
+    assert.equal(directJson.activatedAccount, true);
+    assert.equal(directJson.account.license.key, directJson.code.code);
   });
 });

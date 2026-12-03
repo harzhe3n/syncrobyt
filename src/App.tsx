@@ -30,6 +30,7 @@ import {
   loadAuthToken,
   loginWithApi,
   logoutWithApi,
+  redeemActivationCodeWithApi,
   registerWithApi,
   saveAuthHashSign,
   saveAuthToken,
@@ -90,7 +91,22 @@ function SyncroBytShell() {
         saveSessionEmail(null);
       }
     });
-    return () => {
+    const handleRedeemCode = async (
+    code: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const result = await redeemActivationCodeWithApi(code, authToken);
+    if (!result.ok || !result.account) {
+      return { ok: false, error: result.error };
+    }
+    setCurrentUser(result.account);
+    if (result.hashSign) {
+      setAuthHashSign(result.hashSign);
+      saveAuthHashSign(result.hashSign);
+    }
+    return { ok: true };
+  };
+
+  return () => {
       active = false;
     };
   }, []);
@@ -190,6 +206,21 @@ function SyncroBytShell() {
     return result.order ?? null;
   };
 
+  const handleRedeemCode = async (
+    code: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const result = await redeemActivationCodeWithApi(code, authToken);
+    if (!result.ok || !result.account) {
+      return { ok: false, error: result.error };
+    }
+    setCurrentUser(result.account);
+    if (result.hashSign) {
+      setAuthHashSign(result.hashSign);
+      saveAuthHashSign(result.hashSign);
+    }
+    return { ok: true };
+  };
+
   return (
     <MotionConfig reducedMotion="never">
       <div className="min-h-screen bg-[#FAFAFC] dark:bg-black text-zinc-950 dark:text-white flex flex-col transition-colors duration-300">
@@ -230,6 +261,7 @@ function SyncroBytShell() {
           onSignOut={handleSignOut}
           onLicensePurchased={handleLicensePurchased}
           onRefreshPaymentOrder={handleRefreshPaymentOrder}
+          onRedeemCode={handleRedeemCode}
         />
       </div>
     </MotionConfig>

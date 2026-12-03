@@ -15,6 +15,7 @@ import {
   ProcessedFibTxStore,
   verifyFibWebhookAuth,
 } from './fibPayment.ts';
+import { ActivationCodeStore } from './activationCodes.ts';
 import { createLicenseKey, normalizeComputerId } from './licenseKeys.ts';
 import { PaymentOrder, PaymentOrderStore } from './paymentOrders.ts';
 import {
@@ -34,6 +35,7 @@ export interface ServerAppOptions {
   store?: UserStore;
   orders?: PaymentOrderStore;
   processedFibStore?: ProcessedFibTxStore;
+  activationCodes?: ActivationCodeStore;
   secret?: string;
   adminSecret?: string;
   fibWebhookSecret?: string;
@@ -120,6 +122,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   const store = options.store ?? new UserStore();
   const orders = options.orders ?? new PaymentOrderStore();
   const processedFibStore = options.processedFibStore ?? new ProcessedFibTxStore();
+  const activationCodes = options.activationCodes ?? new ActivationCodeStore();
   const secret = options.secret ?? getAuthSecret();
   const adminSecret = options.adminSecret ?? process.env.ADMIN_SECRET?.trim() ?? '';
   const fibWebhookSecret =
@@ -636,6 +639,112 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
         error: error instanceof Error ? error.message : 'Payment request cannot be rejected.',
       });
     }
+  });
+
+  router.get('/admin/codes', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    res.status(200).json({ ok: true, codes: activationCodes.list() });
+  });
+
+  router.post('/admin/codes', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+    const emailInput = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+
+    if (emailInput) {
+      const targetAccount = store.findByEmail(emailInput);
+      if (!targetAccount) {
+        res.status(404).json({ ok: false, error: 'No registered account found with that email.' });
+        return;
+      }
+      if (targetAccount.license) {
+        res.status(409).json({ ok: false, error: 'That account already has an active license.' });
+        return;
+      }
+
+      const generated = activationCodes.generate({
+        note: note || 'Admin direct activation',
+        redeemedByEmail: targetAccount.email,
+      });
+      const attached = store.attachLicenseWithKey(
+        targetAccount.id,
+        null,
+        generated.code,
+        'Admin Activation Code'
+      );
+      if (!attached.ok || !attached.account) {
+        res.status(attached.status).json({ ok: false, error: attached.error });
+        return;
+      }
+      res.status(201).json({
+        ok: true,
+        code: generated,
+        activatedAccount: true,
+        account: attached.account,
+      });
+      return;
+    }
+
+    const generated = activationCodes.generate({ note });
+    res.status(201).json({
+      ok: true,
+      code: generated,
+      activatedAccount: false,
+    });
+  });
+
+  router.post('/license/redeem', (req: Request, res: Response) => {
+    const token = extractToken(req);
+    const claims = token ? verifyAuthToken(token, secret) : null;
+    if (!claims) {
+      res.status(401).json({ ok: false, error: 'Please sign in to redeem an activation code.' });
+      return;
+    }
+
+    const account = store.findById(claims.sub);
+    if (!account) {
+      res.status(404).json({ ok: false, error: 'Account not found.' });
+      return;
+    }
+    if (account.license) {
+      res.status(409).json({ ok: false, error: 'This account already has an active license.' });
+      return;
+    }
+
+    const rawCode = typeof req.body?.code === 'string' ? req.body.code : '';
+    const redeemed = activationCodes.redeem(rawCode, account.email);
+    if (!redeemed.ok) {
+      res.status(redeemed.status).json({ ok: false, error: redeemed.error });
+      return;
+    }
+
+    const attached = store.attachLicenseWithKey(
+      account.id,
+      null,
+      redeemed.record.code,
+      'Activation Code'
+    );
+    if (!attached.ok || !attached.license || !attached.account) {
+      res.status(attached.status).json({ ok: false, error: attached.error });
+      return;
+    }
+
+    const hashSign = createSignedAuthProof(
+      {
+        id: attached.account.id,
+        email: attached.account.email,
+        fullName: attached.account.fullName,
+        licenseKey: attached.license.key,
+      },
+      secret
+    );
+
+    res.status(200).json({
+      ok: true,
+      license: attached.license,
+      account: attached.account,
+      hashSign,
+    });
   });
 
   router.post('/license', (_req: Request, res: Response) => {

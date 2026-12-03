@@ -57,6 +57,7 @@ interface AccountModalProps {
     input: { senderPhone: string }
   ) => Promise<PaymentOrder>;
   onRefreshPaymentOrder: () => Promise<PaymentOrder | null>;
+  onRedeemCode?: (code: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const AccountModal: React.FC<AccountModalProps> = ({
@@ -71,6 +72,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onSignOut,
   onLicensePurchased,
   onRefreshPaymentOrder,
+  onRedeemCode,
 }) => {
   const { t } = useUi();
   const [activeTab, setActiveTab] = useState<PortalTab>(() =>
@@ -103,6 +105,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   // Copy & download feedback
   const [copiedKey, setCopiedKey] = useState(false);
+  const [redeemCodeInput, setRedeemCodeInput] = useState('');
+  const [redeemError, setRedeemError] = useState<string | null>(null);
+  const [isRedeemingCode, setIsRedeemingCode] = useState(false);
 
   useEffect(() => {
     setOsPlatform(defaultOs);
@@ -125,6 +130,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setSenderPhone('');
       setPaymentConfig(null);
       setPaymentConfigError(null);
+      setRedeemCodeInput('');
+      setRedeemError(null);
+      setIsRedeemingCode(false);
       if (currentUser) {
         setCheckoutName(currentUser.fullName);
         setCheckoutEmail(currentUser.email);
@@ -339,6 +347,28 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const handleDownloadInstaller = (os: OsPlatform) => {
     if (os === 'windows') {
       window.location.assign(WINDOWS_INSTALLER_DOWNLOAD_URL);
+    }
+  };
+
+  const handleRedeemCodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onRedeemCode || isRedeemingCode) return;
+    const trimmed = redeemCodeInput.trim();
+    if (!trimmed) {
+      setRedeemError('Enter an activation code.');
+      return;
+    }
+    setRedeemError(null);
+    setIsRedeemingCode(true);
+    try {
+      const res = await onRedeemCode(trimmed);
+      if (!res.ok) {
+        setRedeemError(res.error ?? 'Could not redeem activation code.');
+      } else {
+        setRedeemCodeInput('');
+      }
+    } finally {
+      setIsRedeemingCode(false);
     }
   };
 
@@ -603,6 +633,42 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       >
                         Go to Checkout — {LICENSE_PRICE_DISPLAY}
                       </button>
+
+                      {onRedeemCode && (
+                        <form
+                          onSubmit={handleRedeemCodeSubmit}
+                          className="pt-2 border-t border-white/10 space-y-2 text-start"
+                        >
+                          <label
+                            htmlFor="account-redeem-code"
+                            className="block text-[11px] font-medium text-white/60"
+                          >
+                            Have an activation code?
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              id="account-redeem-code"
+                              type="text"
+                              value={redeemCodeInput}
+                              onChange={(e) => setRedeemCodeInput(e.target.value.toUpperCase())}
+                              placeholder="SYNC-2026-XXXX-XXXX"
+                              className="flex-1 min-w-0 rounded-xl border border-white/14 bg-black/90 px-3 py-2 font-mono text-xs text-white placeholder:text-white/28 focus:border-[#8B5CF6] focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={isRedeemingCode}
+                              className="rounded-xl border border-[#A855F7]/45 bg-[#8B5CF6]/20 hover:bg-[#8B5CF6]/35 px-3.5 py-2 text-xs font-semibold text-[#E9D5FF] transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              {isRedeemingCode ? 'Activating…' : 'Activate'}
+                            </button>
+                          </div>
+                          {redeemError && (
+                            <p role="alert" className="text-xs text-rose-400">
+                              {redeemError}
+                            </p>
+                          )}
+                        </form>
+                      )}
                     </div>
                   )}
                 </div>

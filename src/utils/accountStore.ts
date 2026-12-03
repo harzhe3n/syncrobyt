@@ -79,6 +79,31 @@ export interface AdminFreeAccountApiResult {
   account?: SyncroBytAccount;
 }
 
+export interface ActivationCodeRecord {
+  id: string;
+  code: string;
+  note: string;
+  createdAt: string;
+  redeemedByEmail: string | null;
+  redeemedAt: string | null;
+}
+
+export interface AdminCodesApiResult {
+  ok: boolean;
+  error?: string;
+  codes?: ActivationCodeRecord[];
+  code?: ActivationCodeRecord;
+  activatedAccount?: boolean;
+}
+
+export interface RedeemCodeApiResult {
+  ok: boolean;
+  error?: string;
+  license?: SyncroBytLicense;
+  account?: SyncroBytAccount;
+  hashSign?: AuthHashSign;
+}
+
 export interface SignupInput {
   fullName: string;
   email: string;
@@ -460,4 +485,69 @@ export function rejectPaymentOrder(
   adminSecret: string
 ): Promise<{ ok: boolean; error?: string }> {
   return updateAdminOrder(orderId, 'reject', adminSecret);
+}
+
+export async function fetchAdminCodes(adminSecret: string): Promise<AdminCodesApiResult> {
+  try {
+    const res = await fetch('/api/admin/codes', {
+      headers: { Authorization: `Bearer ${adminSecret}` },
+      cache: 'no-store',
+    });
+    const data = await parseJsonSafe<AdminCodesApiResult>(res);
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error ?? 'Could not load activation codes.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the admin server.' };
+  }
+}
+
+export async function generateAdminCode(
+  input: { email?: string; note?: string },
+  adminSecret: string
+): Promise<AdminCodesApiResult> {
+  try {
+    const res = await fetch('/api/admin/codes', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminSecret}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonSafe<AdminCodesApiResult>(res);
+    if (!res.ok || !data?.ok || !data.code) {
+      return { ok: false, error: data?.error ?? 'Could not generate activation code.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the admin server.' };
+  }
+}
+
+export async function redeemActivationCodeWithApi(
+  code: string,
+  token?: string | null
+): Promise<RedeemCodeApiResult> {
+  try {
+    const activeToken = token ?? loadAuthToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (activeToken) {
+      headers.Authorization = `Bearer ${activeToken}`;
+    }
+    const res = await fetch('/api/license/redeem', {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify({ code }),
+    });
+    const data = await parseJsonSafe<RedeemCodeApiResult>(res);
+    if (!res.ok || !data?.ok || !data.account) {
+      return { ok: false, error: data?.error ?? 'Could not redeem activation code.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the activation server.' };
+  }
 }
