@@ -628,12 +628,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   noValidate
                 >
                   {pendingCheckoutAfterAuth && (
-                    <div
-                      data-testid="checkout-auth-gate-note"
-                      className="rounded-xl border border-[#A855F7]/30 bg-[#8B5CF6]/12 px-3.5 py-2.5 text-xs text-[#E9D5FF]"
-                    >
-                      Sign in or create your SyncroByt account to unlock {LICENSE_PRICE_DISPLAY} checkout.
-                    </div>
+                    <>
+                      <div
+                        data-testid="checkout-auth-gate-note"
+                        className="rounded-xl border border-[#A855F7]/30 bg-[#8B5CF6]/12 px-3.5 py-2.5 text-xs text-[#E9D5FF]"
+                      >
+                        Sign in or create your SyncroByt account to unlock {LICENSE_PRICE_DISPLAY} checkout.
+                      </div>
+                      {initialComputerId && (
+                        <div
+                          data-testid="signup-computer-id"
+                          className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs text-white/70"
+                        >
+                          <span>Your Computer ID</span>
+                          <p className="mt-1 font-mono text-sm text-[#E9D5FF]">{initialComputerId}</p>
+                          <p className="mt-1">It will be filled in at checkout after you create your account.</p>
+                        </div>
+                      )}
+                    </>
                   )}
                   {activeTab === 'signup' && (
                     <div>
