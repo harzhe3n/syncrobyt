@@ -21,9 +21,10 @@ View your app in AI Studio: https://ai.studio/apps/829114d5-798b-43ad-ba27-d0642
 
 ## Manual License Payments
 
-The checkout creates a pending payment request and collects the buyer's SyncroByt
-Computer ID and FIB sender phone. An admin must verify the transfer at `/admin`
-before the account receives its PC-bound activation key.
+The Windows installer is publicly downloadable before payment. After installing,
+the buyer can copy the app's Computer ID, submit it with their FIB sender phone
+through website checkout, and pay online. An admin must verify the transfer at
+`/admin` before the account receives its PC-bound activation key.
 
 The admin page also supports creating a customer account with a free, PC-bound
 activation key. Use this only for intentional free grants; it bypasses payment
@@ -41,10 +42,9 @@ Set these server-only values in `.env` (never commit that file):
 - `FIB_RECEIVER_PHONE`: your Iraqi FIB receiver number.
 - `FIB_MIN_USD` and `FIB_MIN_IQD`: the accepted payment amounts (defaults are `$3` and `3900 IQD`).
 - `SYNCROBYT_LICENSE_PRIVATE_KEY_B64`: the existing SyncroByt ECDSA P-256 PKCS#8 private key, Base64-encoded. Keep it only in the server environment; never put it in frontend code or Git.
-- `SYNCROBYT_INSTALLER_PATH`: absolute path to `SyncroBytSetup.exe` on the server. Locally, the server falls back to the installer built under the sibling `app` folder.
 
 For production, build the frontend and server, then run `npm start` behind Nginx
 so `/api/*` requests reach the Node server. Do not serve only the `dist` folder:
-the manual checkout, admin approval, and authenticated installer download require
-the API. Copy the installer to the VPS and configure `SYNCROBYT_INSTALLER_PATH`
-there; the installer binary is not stored in this Git repository.
+the manual checkout, admin approval, and public installer redirect require the
+API. The installer is served from the latest GitHub release; it is not stored in
+this Git repository.

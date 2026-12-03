@@ -72,6 +72,8 @@ export interface TranslationPack {
     oneTime: string;
     description: string;
     getWin: string;
+    payOnline: string;
+    downloadBeforePayment: string;
   };
   faqSection: {
     eyebrow: string;
@@ -191,6 +193,9 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       description:
         'Includes the Windows 10/11 installer, all 14 customizable lyric modes, full Kurdish & Arabic font support, and hardware-bound activation for your PC.',
       getWin: 'Get for Windows',
+      payOnline: 'Pay online',
+      downloadBeforePayment:
+        'Download and install the app first. Copy its Computer ID, then submit it and pay online to activate.',
     },
     faqSection: {
       eyebrow: 'FAQ',
@@ -340,6 +345,9 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       description:
         'پێکدێت لە داگرتنی ویندۆز ١٠/١١، هەموو ١٤ شێوازە جووڵاوەکان، پشتگیری تەواوی فۆنتی کوردی و عەرەبی، و کاراکردن بۆ کۆمپیوتەرەکەت.',
       getWin: 'داگرتن بۆ ویندۆز',
+      payOnline: 'پارەدان بە ئۆنلاین',
+      downloadBeforePayment:
+        'سەرەتا بەرنامەکە دابەزێنە و دایبمەزرێنە. ناسنامەی کۆمپیوتەرەکەت کۆپی بکە، پاشان لە ماڵپەڕەکە بنێرە و پارە بدە بۆ چالاککردن.',
     },
     faqSection: {
       eyebrow: 'پرسیارە باوەکان',
@@ -489,6 +497,9 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       description:
         'يتضمن مثبت Windows 10/11، جميع أنماط الكلمات الـ 14 القابلة للتخصيص، دعم كامل للخطوط العربية والكردية، وتفعيل لجهازك.',
       getWin: 'احصل على نسخة Windows',
+      payOnline: 'ادفع عبر الإنترنت',
+      downloadBeforePayment:
+        'نزّل التطبيق وثبّته أولاً. انسخ معرّف الكمبيوتر، ثم أرسله وادفع عبر الموقع لتفعيل البرنامج.',
     },
     faqSection: {
       eyebrow: 'الأسئلة الشائعة',

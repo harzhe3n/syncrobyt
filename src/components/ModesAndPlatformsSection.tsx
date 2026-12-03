@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Monitor, MousePointerClick } from 'lucide-react';
+import { ArrowUpRight, Download, Monitor, MousePointerClick } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
   LICENSE_PRICE_DISPLAY,
@@ -9,6 +9,7 @@ import {
   WallpaperModeId,
 } from '../utils/lyricsEngine';
 import { useUi } from '../utils/i18n';
+import { WINDOWS_INSTALLER_DOWNLOAD_URL } from '../utils/downloads';
 import { ModeIconSvg } from './SvgIcons';
 
 interface ModesAndPlatformsSectionProps {
@@ -337,16 +338,26 @@ export const ModesAndPlatformsSection: React.FC<ModesAndPlatformsSectionProps> =
               </p>
 
               <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+                <motion.a
+                  href={WINDOWS_INSTALLER_DOWNLOAD_URL}
+                  whileHover={{ scale: 1.03, y: -2 }}
+                  whileTap={{ scale: 0.96 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                  className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#8B5CF6] text-white hover:bg-[#7C3AED] text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_28px_rgba(139,92,246,0.38)]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>{t.licenseSection.getWin}</span>
+                </motion.a>
                 <motion.button
                   type="button"
                   onClick={() => onOpenCheckout('windows')}
                   whileHover={{ scale: 1.03, y: -2 }}
                   whileTap={{ scale: 0.96 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                  className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-[#8B5CF6] text-white hover:bg-[#7C3AED] text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_28px_rgba(139,92,246,0.38)]"
+                  className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full border border-black/15 dark:border-white/20 text-zinc-900 dark:text-white hover:bg-white dark:hover:bg-white/10 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Monitor className="h-4 w-4" />
-                  <span>{t.licenseSection.getWin}</span>
+                  <span>{t.licenseSection.payOnline} — {LICENSE_PRICE_DISPLAY}</span>
                 </motion.button>
               </div>
             </div>
