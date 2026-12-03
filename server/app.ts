@@ -244,6 +244,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     }
 
     let account = result.account;
+    let replacedPreviousDevice = false;
     const { token, hashSign } = buildAuthEnvelope(account, secret, deviceId || undefined);
 
     if (deviceId && account.license) {
@@ -257,11 +258,12 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       if (!bound.ok || !bound.account) {
         res.status(bound.status).json({
           ok: false,
-          error: bound.error ?? 'This account is already signed in on another device.',
+          error: bound.error ?? 'Could not sign in on this device.',
         });
         return;
       }
       account = bound.account;
+      replacedPreviousDevice = Boolean(bound.replacedPreviousDevice);
     }
 
     setSessionCookie(res, token);
@@ -270,6 +272,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       account,
       token,
       hashSign,
+      replacedPreviousDevice,
     });
   });
 
@@ -300,11 +303,23 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
         res.status(401).json({ ok: false, error: 'Session belongs to another device.' });
         return;
       }
-      if (
-        !stored.activeDevice ||
-        stored.activeDevice.deviceId !== claims.deviceId ||
-        stored.activeDevice.sessionJti !== claims.jti
-      ) {
+      if (!stored.activeDevice) {
+        res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+        res.status(401).json({
+          ok: false,
+          error: 'This device session was signed out. Please sign in again.',
+        });
+        return;
+      }
+      if (stored.activeDevice.deviceId !== claims.deviceId) {
+        res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+        res.status(401).json({
+          ok: false,
+          error: `Signed out because this activation key was signed in on another device (${stored.activeDevice.deviceName}).`,
+        });
+        return;
+      }
+      if (stored.activeDevice.sessionJti !== claims.jti) {
         res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
         res.status(401).json({
           ok: false,

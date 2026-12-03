@@ -6,9 +6,12 @@ using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -26,6 +29,7 @@ sealed class SignInWindow : Window
     const string LoginUrl = BaseUrl + "/api/auth/login";
     const string RegisterUrl = BaseUrl + "/api/auth/register";
     const string RedeemUrl = BaseUrl + "/api/license/redeem";
+    const string LogoutUrl = BaseUrl + "/api/auth/logout";
     const string MeUrl = BaseUrl + "/api/auth/me";
     const string CheckoutTabUrl = BaseUrl + "/#checkout";
     const string SignUpTabUrl = BaseUrl + "/#signup";
@@ -42,8 +46,82 @@ sealed class SignInWindow : Window
 
     public static bool IsAccountLicensed { get; private set; }
 
+    static readonly string DeviceFallbackPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SyncroByt",
+        "device-id.txt");
+
+    static string GetDeviceId()
+    {
+        string raw = "";
+        try
+        {
+            raw = Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Cryptography",
+                "MachineGuid",
+                "") as string ?? "";
+        }
+        catch { }
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            try
+            {
+                if (File.Exists(DeviceFallbackPath))
+                {
+                    raw = File.ReadAllText(DeviceFallbackPath).Trim();
+                }
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    raw = Guid.NewGuid().ToString("N");
+                    Directory.CreateDirectory(Path.GetDirectoryName(DeviceFallbackPath)!);
+                    File.WriteAllText(DeviceFallbackPath, raw);
+                }
+            }
+            catch
+            {
+                raw = Environment.MachineName + ":" + Environment.UserName;
+            }
+        }
+
+        using var sha = SHA256.Create();
+        var hash = sha.ComputeHash(Encoding.UTF8.GetBytes($"SYNCROBYT:{raw.Trim()}:{Environment.MachineName}"));
+        return "DEV-" + BitConverter.ToString(hash, 0, 8).Replace("-", "");
+    }
+
+    static string GetDeviceName()
+    {
+        var name = Environment.MachineName?.Trim() ?? "Windows PC";
+        return name.Length > 64 ? name[..64] : name;
+    }
+
+    public static string? LastSignOutReason { get; private set; }
+
     public static void SignOut()
     {
+        try
+        {
+            if (File.Exists(SessionPath))
+            {
+                var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
+                if (saved != null && !string.IsNullOrWhiteSpace(saved.Token))
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                    using var req = new HttpRequestMessage(HttpMethod.Post, LogoutUrl)
+                    {
+                        Content = new StringContent(
+                            JsonSerializer.Serialize(new { deviceId = GetDeviceId() }),
+                            Encoding.UTF8,
+                            "application/json"),
+                    };
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.Token);
+                    req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
+                    Client.SendAsync(req, cts.Token).GetAwaiter().GetResult();
+                }
+            }
+        }
+        catch { }
+
         IsAccountLicensed = false;
         TryDeleteSession();
     }
@@ -66,6 +144,7 @@ sealed class SignInWindow : Window
         public string SignInTab = "";
         public string SignUpTab = "";
         public string FullNameLabel = "";
+        public string PhoneLabel = "";
         public string EmailLabel = "";
         public string PasswordLabel = "";
         public string CodeLabel = "";
@@ -74,6 +153,7 @@ sealed class SignInWindow : Window
         public string SubmitSignUp = "";
         public string ServerLabel = "";
         public string ErrName = "";
+        public string ErrPhone = "";
         public string ErrEmailPw = "";
         public string ErrPwLen = "";
         public string ErrNeedLicense = "";
@@ -90,6 +170,7 @@ sealed class SignInWindow : Window
             SignInTab = "Sign in",
             SignUpTab = "Create account",
             FullNameLabel = "Full name",
+            PhoneLabel = "Phone number (FIB)",
             EmailLabel = "Email",
             PasswordLabel = "Password",
             CodeLabel = "Activation code (optional)",
@@ -98,9 +179,10 @@ sealed class SignInWindow : Window
             SubmitSignUp = "Create account",
             ServerLabel = "Server: syncrobyt.com",
             ErrName = "Please enter your full name.",
+            ErrPhone = "Please enter a valid Iraqi mobile number (e.g. 0750 123 4567).",
             ErrEmailPw = "Enter your email and password.",
             ErrPwLen = "Password must be at least 6 characters.",
-            ErrNeedLicense = "Account ready. Complete the $3 FIB payment in the browser tab or enter an activation code, then sign in.",
+            ErrNeedLicense = "Account ready. Complete the $3 FIB payment in the browser tab and wait up to 24 hours for activation (or enter an activation code), then sign in.",
             Dir = FlowDirection.LeftToRight,
         },
         [Lang.Ku] = new CopyPack
@@ -111,6 +193,7 @@ sealed class SignInWindow : Window
             SignInTab = "چوونەژوورەوە",
             SignUpTab = "دروستکردنی هەژمار",
             FullNameLabel = "ناوی تەواو",
+            PhoneLabel = "ژمارەی مۆبایل (FIB)",
             EmailLabel = "ئیمەیڵ",
             PasswordLabel = "وشەی نهێنی",
             CodeLabel = "کۆدی چالاککردن (ئارەزوومەندانە)",
@@ -119,9 +202,10 @@ sealed class SignInWindow : Window
             SubmitSignUp = "دروستکردنی هەژمار",
             ServerLabel = "ڕاژەکار: syncrobyt.com",
             ErrName = "تکایە ناوی تەواوت بنووسە.",
+            ErrPhone = "تکایە ژمارەی مۆبایلی دروست بنووسە (نموونە: 0750 123 4567).",
             ErrEmailPw = "ئیمەیڵ و وشەی نهێنی بنووسە.",
             ErrPwLen = "وشەی نهێنی دەبێت لانیکەم ٦ پیت بێت.",
-            ErrNeedLicense = "هەژمارەکە ئامادەیە. لە ماڵپەڕەکە ٣$ بە FIB بنێرە یان کۆدی چالاککردن بنووسە، پاشان بچۆ ژوورەوە.",
+            ErrNeedLicense = "هەژمارەکە ئامادەیە. لە ماڵپەڕەکە ٣$ بە FIB بنێرە و تا ٢٤ کاتژمێر چاوەڕێی چالاککردن بکە (یان کۆدی چالاککردن بنووسە)، پاشان بچۆ ژوورەوە.",
             Dir = FlowDirection.RightToLeft,
         },
         [Lang.Ar] = new CopyPack
@@ -132,6 +216,7 @@ sealed class SignInWindow : Window
             SignInTab = "تسجيل الدخول",
             SignUpTab = "إنشاء حساب",
             FullNameLabel = "الاسم الكامل",
+            PhoneLabel = "رقم الهاتف (FIB)",
             EmailLabel = "البريد الإلكتروني",
             PasswordLabel = "كلمة المرور",
             CodeLabel = "رمز التفعيل (اختياري)",
@@ -140,9 +225,10 @@ sealed class SignInWindow : Window
             SubmitSignUp = "إنشاء حساب",
             ServerLabel = "الخادم: syncrobyt.com",
             ErrName = "يرجى إدخال اسمك الكامل.",
+            ErrPhone = "يرجى إدخال رقم هاتف عراقي صحيح (مثال: 0750 123 4567).",
             ErrEmailPw = "أدخل البريد الإلكتروني وكلمة المرور.",
             ErrPwLen = "يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.",
-            ErrNeedLicense = "الحساب جاهز. أكمل دفع 3$ عبر FIB في المتصفح أو أدخل رمز التفعيل، ثم سجّل الدخول.",
+            ErrNeedLicense = "الحساب جاهز. أكمل دفع 3$ عبر FIB في المتصفح وانتظر حتى 24 ساعة للتفعيل (أو أدخل رمز التفعيل)، ثم سجّل الدخول.",
             Dir = FlowDirection.RightToLeft,
         },
     };
@@ -155,6 +241,8 @@ sealed class SignInWindow : Window
     readonly StackPanel _nameGroup = new();
     readonly TextBlock _fullNameLabel = new();
     readonly TextBox _fullName = new();
+    readonly TextBlock _phoneLabel = new();
+    readonly TextBox _phone = new();
     readonly TextBlock _emailLabel = new();
     readonly TextBox _email = new();
     readonly TextBlock _passwordLabel = new();
@@ -180,6 +268,7 @@ sealed class SignInWindow : Window
 
             using var req = new HttpRequestMessage(HttpMethod.Get, MeUrl);
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.Token);
+            req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
             using var res = await Client.SendAsync(req);
             var body = await res.Content.ReadAsStringAsync();
 
@@ -189,11 +278,14 @@ sealed class SignInWindow : Window
             {
                 if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
+                    LastSignOutReason = ReadError(root, "");
                     TryDeleteSession();
                 }
                 IsAccountLicensed = false;
                 return false;
             }
+
+            LastSignOutReason = null;
 
             SaveSession(saved.Email, saved.Token, key);
             IsAccountLicensed = true;
@@ -210,6 +302,50 @@ sealed class SignInWindow : Window
         catch
         {
             return false;
+        }
+    }
+
+    public static async Task<bool> IsSessionStillValidAsync()
+    {
+        try
+        {
+            if (!File.Exists(SessionPath)) return false;
+            var saved = JsonSerializer.Deserialize<SavedSession>(File.ReadAllText(SessionPath));
+            if (saved == null || string.IsNullOrWhiteSpace(saved.Token)) return false;
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, MeUrl);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", saved.Token);
+            req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
+            using var res = await Client.SendAsync(req);
+            if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                IsAccountLicensed = false;
+                TryDeleteSession();
+                return false;
+            }
+            if (!res.IsSuccessStatusCode) return true;
+
+            var body = await res.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(body);
+            if (!TryReadActiveLicenseKey(doc.RootElement, out _))
+            {
+                IsAccountLicensed = false;
+                TryDeleteSession();
+                return false;
+            }
+            return true;
+        }
+        catch (HttpRequestException)
+        {
+            return true;
+        }
+        catch (TaskCanceledException)
+        {
+            return true;
+        }
+        catch
+        {
+            return true;
         }
     }
 
@@ -232,9 +368,9 @@ sealed class SignInWindow : Window
     public SignInWindow()
     {
         Width = 980;
-        Height = 640;
+        Height = 700;
         MinWidth = 760;
-        MinHeight = 560;
+        MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Foreground = Brushes.White;
         FontFamily = new FontFamily("Segoe UI");
@@ -383,13 +519,20 @@ sealed class SignInWindow : Window
         tabPill.Child = tabsGrid;
         cardStack.Children.Add(tabPill);
 
-        // Full name (only shown in Sign Up mode)
+        // Full name & phone (only shown in Sign Up mode)
         _fullNameLabel.FontSize = 11.5;
         _fullNameLabel.Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204));
         _fullNameLabel.Margin = new Thickness(2, 0, 2, 5);
         _nameGroup.Children.Add(_fullNameLabel);
         StyleInputBox(_fullName);
         _nameGroup.Children.Add(_fullName);
+
+        _phoneLabel.FontSize = 11.5;
+        _phoneLabel.Foreground = new SolidColorBrush(Color.FromRgb(186, 184, 204));
+        _phoneLabel.Margin = new Thickness(2, 0, 2, 5);
+        _nameGroup.Children.Add(_phoneLabel);
+        StyleInputBox(_phone);
+        _nameGroup.Children.Add(_phone);
         cardStack.Children.Add(_nameGroup);
 
         // Email
@@ -471,6 +614,11 @@ sealed class SignInWindow : Window
 
         ApplyLanguage(Lang.En);
         SetMode(signUp: false);
+        if (!string.IsNullOrWhiteSpace(LastSignOutReason))
+        {
+            SetStatus(LastSignOutReason, isError: true);
+            LastSignOutReason = null;
+        }
         Loaded += (_, _) => _email.Focus();
     }
 
@@ -540,6 +688,7 @@ sealed class SignInWindow : Window
         _signInTab.Content = c.SignInTab;
         _signUpTab.Content = c.SignUpTab;
         _fullNameLabel.Text = c.FullNameLabel;
+        _phoneLabel.Text = c.PhoneLabel;
         _emailLabel.Text = c.EmailLabel;
         _passwordLabel.Text = c.PasswordLabel;
         _codeLabel.Text = c.CodeLabel;
@@ -676,6 +825,7 @@ sealed class SignInWindow : Window
     {
         var c = Copy[_lang];
         var fullName = _fullName.Text.Trim();
+        var phone = _phone.Text.Trim();
         var email = _email.Text.Trim();
         var password = _password.Password;
         var activationCode = _activationCode.Text.Trim().ToUpperInvariant();
@@ -684,6 +834,12 @@ sealed class SignInWindow : Window
         {
             SetStatus(c.ErrName, isError: true);
             _fullName.Focus();
+            return;
+        }
+        if (_isSignUpMode && phone.Length < 10)
+        {
+            SetStatus(c.ErrPhone, isError: true);
+            _phone.Focus();
             return;
         }
         if (email.Length == 0 || password.Length == 0)
@@ -702,9 +858,11 @@ sealed class SignInWindow : Window
         _submit.IsEnabled = false;
         try
         {
+            var deviceId = GetDeviceId();
+            var deviceName = GetDeviceName();
             var payload = _isSignUpMode
-                ? JsonSerializer.Serialize(new { fullName, email, password })
-                : JsonSerializer.Serialize(new { email, password });
+                ? JsonSerializer.Serialize(new { fullName, email, phone, password, deviceId, deviceName })
+                : JsonSerializer.Serialize(new { email, password, deviceId, deviceName });
 
             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
             using var response = await Client.PostAsync(_isSignUpMode ? RegisterUrl : LoginUrl, content);
@@ -778,12 +936,14 @@ sealed class SignInWindow : Window
 
     static async Task<(bool ok, string licenseKey, string error)> RedeemCodeAsync(string token, string code)
     {
-        var payload = JsonSerializer.Serialize(new { code });
+        var payload = JsonSerializer.Serialize(new { code, deviceId = GetDeviceId(), deviceName = GetDeviceName() });
         using var req = new HttpRequestMessage(HttpMethod.Post, RedeemUrl)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json"),
         };
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Headers.TryAddWithoutValidation("X-Device-Id", GetDeviceId());
+        req.Headers.TryAddWithoutValidation("X-Device-Name", GetDeviceName());
 
         using var res = await Client.SendAsync(req);
         var body = await res.Content.ReadAsStringAsync();

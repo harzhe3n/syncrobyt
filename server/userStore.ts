@@ -150,6 +150,7 @@ export class UserStore {
     ok: boolean;
     status: number;
     error?: string;
+    replacedPreviousDevice?: boolean;
     account?: PublicAccount;
   } {
     const idx = this.accounts.findIndex((acc) => acc.id === userId);
@@ -163,13 +164,9 @@ export class UserStore {
     }
 
     const current = this.accounts[idx];
-    if (current.activeDevice && current.activeDevice.deviceId !== cleanDeviceId) {
-      return {
-        ok: false,
-        status: 409,
-        error: `This account is already signed in on another device (${current.activeDevice.deviceName}). Sign out on that device first.`,
-      };
-    }
+    const replacedPreviousDevice = Boolean(
+      current.activeDevice && current.activeDevice.deviceId !== cleanDeviceId
+    );
 
     const updated: StoredAccount = {
       ...current,
@@ -177,9 +174,7 @@ export class UserStore {
         deviceId: cleanDeviceId,
         deviceName: deviceName.trim().slice(0, 64) || 'Windows PC',
         sessionJti,
-        signedInAt: current.activeDevice?.deviceId === cleanDeviceId
-          ? current.activeDevice.signedInAt
-          : new Date().toISOString(),
+        signedInAt: new Date().toISOString(),
       },
     };
     this.accounts[idx] = updated;
@@ -188,6 +183,7 @@ export class UserStore {
     return {
       ok: true,
       status: 200,
+      replacedPreviousDevice,
       account: toPublicAccount(updated),
     };
   }

@@ -360,6 +360,17 @@ public static class Program
 #endif
             Core.SecurityGuard.StartWatchdog(() => SignInWindow.IsAccountLicensed);
 
+            var sessionTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+            sessionTimer.Tick += async (_, _) =>
+            {
+                if (!await SignInWindow.IsSessionStillValidAsync())
+                {
+                    sessionTimer.Stop();
+                    host.OnSignOut();
+                }
+            };
+            sessionTimer.Start();
+
             var hotkey = new Hotkey(() => { bool behind = !(settings.BehindApps && !settings.OnTopOfEverything); settings.BehindApps = behind; if (behind) settings.OnTopOfEverything = false; settings.Save(); });
             app.Exit += (_, _) => { hotkey.Dispose(); KeepAwake.Set(false); };
             var dispatcher = Dispatcher.CurrentDispatcher;

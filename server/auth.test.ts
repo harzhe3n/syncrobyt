@@ -582,8 +582,8 @@ test('enforces strictly one signed-in desktop device per licensed account', asyn
     };
     assert.equal(dev1Json.account.activeDevice?.deviceName, 'Owner-PC');
 
-    // 2. Friend on Device 2 is blocked while Device 1 is signed in
-    const dev2Blocked = await fetch(`${baseUrl}/api/auth/login`, {
+    // 2. Signing in from Device 2 with the same licensed account succeeds and signs out Device 1
+    const dev2Res = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -593,27 +593,43 @@ test('enforces strictly one signed-in desktop device per licensed account', asyn
         deviceName: 'Friend-PC',
       }),
     });
-    assert.equal(dev2Blocked.status, 409);
+    assert.equal(dev2Res.status, 200);
+    const dev2Json = (await dev2Res.json()) as {
+      token: string;
+      replacedPreviousDevice: boolean;
+      account: { activeDevice?: { deviceName: string } | null };
+    };
+    assert.equal(dev2Json.replacedPreviousDevice, true);
+    assert.equal(dev2Json.account.activeDevice?.deviceName, 'Friend-PC');
 
-    // 3. Copying Device 1's session token to Device 2 fails /auth/me check
-    const stolenCheck = await fetch(`${baseUrl}/api/auth/me`, {
-      headers: {
-        Authorization: `Bearer ${dev1Json.token}`,
-        'X-Device-Id': 'DEV-DEVICE000002',
-      },
-    });
-    assert.equal(stolenCheck.status, 401);
-
-    // 4. Device 1 itself verifies cleanly
-    const dev1Me = await fetch(`${baseUrl}/api/auth/me`, {
+    // 3. Device 1's active session is now signed out (401)
+    const dev1Kicked = await fetch(`${baseUrl}/api/auth/me`, {
       headers: {
         Authorization: `Bearer ${dev1Json.token}`,
         'X-Device-Id': 'DEV-DEVICE000001',
       },
     });
-    assert.equal(dev1Me.status, 200);
+    assert.equal(dev1Kicked.status, 401);
 
-    // 5. Disconnecting the active device invalidates Device 1's token and allows Device 2 to sign in
+    // 4. Copying Device 2's token to Device 1 also fails /auth/me check
+    const stolenCheck = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${dev2Json.token}`,
+        'X-Device-Id': 'DEV-DEVICE000001',
+      },
+    });
+    assert.equal(stolenCheck.status, 401);
+
+    // 5. Device 2 itself verifies cleanly
+    const dev2Me = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${dev2Json.token}`,
+        'X-Device-Id': 'DEV-DEVICE000002',
+      },
+    });
+    assert.equal(dev2Me.status, 200);
+
+    // 6. Disconnecting the active device from web account invalidates Device 2's token
     const webLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -631,41 +647,15 @@ test('enforces strictly one signed-in desktop device per licensed account', asyn
     });
     assert.equal(disconnectRes.status, 200);
 
-    const dev1AfterDisconnect = await fetch(`${baseUrl}/api/auth/me`, {
-      headers: {
-        Authorization: `Bearer ${dev1Json.token}`,
-        'X-Device-Id': 'DEV-DEVICE000001',
-      },
-    });
-    assert.equal(dev1AfterDisconnect.status, 401);
-
-    const dev2Res = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'owner@syncrobyt.app',
-        password: 'password123',
-        deviceId: 'DEV-DEVICE000002',
-        deviceName: 'Friend-PC',
-      }),
-    });
-    assert.equal(dev2Res.status, 200);
-    const dev2Json = (await dev2Res.json()) as {
-      token: string;
-      account: { activeDevice?: { deviceName: string } | null };
-    };
-    assert.equal(dev2Json.account.activeDevice?.deviceName, 'Friend-PC');
-
-    // 6. Signing out from Device 2 frees the slot again
-    const logoutDev2 = await fetch(`${baseUrl}/api/auth/logout`, {
-      method: 'POST',
+    const dev2AfterDisconnect = await fetch(`${baseUrl}/api/auth/me`, {
       headers: {
         Authorization: `Bearer ${dev2Json.token}`,
         'X-Device-Id': 'DEV-DEVICE000002',
       },
     });
-    assert.equal(logoutDev2.status, 200);
+    assert.equal(dev2AfterDisconnect.status, 401);
 
+    // 7. Device 1 signs back in, then signs out cleanly via /api/auth/logout
     const dev1ReLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -677,5 +667,23 @@ test('enforces strictly one signed-in desktop device per licensed account', asyn
       }),
     });
     assert.equal(dev1ReLogin.status, 200);
+    const dev1ReJson = (await dev1ReLogin.json()) as { token: string };
+
+    const logoutDev1 = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${dev1ReJson.token}`,
+        'X-Device-Id': 'DEV-DEVICE000001',
+      },
+    });
+    assert.equal(logoutDev1.status, 200);
+
+    const dev1AfterLogout = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${dev1ReJson.token}`,
+        'X-Device-Id': 'DEV-DEVICE000001',
+      },
+    });
+    assert.equal(dev1AfterLogout.status, 401);
   });
 });

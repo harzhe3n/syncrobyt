@@ -81,6 +81,7 @@ function formatOrderMessage(order: PaymentOrder, header = 'New SyncroByt Payment
     `Reference: ${order.referenceCode}`,
     `Order ID: ${order.id}`,
     `Status: ${formatOrderStatus(order.status)}`,
+    ...(order.status === 'pending' ? ['Wait Window: Up to 24 hours'] : []),
   ].join('\n');
 }
 

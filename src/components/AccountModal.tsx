@@ -616,7 +616,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                       <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/55 px-3.5 py-2 text-xs">
                         <div className="min-w-0">
-                          <p className="text-white/55">Desktop limit: 1 signed-in device</p>
+                          <p className="text-white/55">1 device at a time — signing in on a new PC signs out the old one</p>
                           <p className="font-mono text-white/90 truncate">
                             {currentUser.activeDevice
                               ? `Active: ${currentUser.activeDevice.deviceName}`
@@ -919,9 +919,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             </span>
                           </div>
                         </div>
-                        <p className="text-xs text-white/60">
-                          Status: <span className="font-semibold text-amber-300">Pending</span> — once an admin activates your subscription, your license &amp; Windows download will unlock here automatically.
-                        </p>
+                        <div className="rounded-xl border border-amber-400/25 bg-amber-400/[0.07] px-3 py-2.5 text-xs space-y-1">
+                          <p className="font-semibold text-amber-300">
+                            Status: Pending — please wait up to 24 hours
+                          </p>
+                          <p className="text-white/65 leading-relaxed">
+                            After paying via FIB, allow up to 24 hours for admin verification. Once activated, your license key &amp; Windows download will unlock here automatically.
+                          </p>
+                        </div>
                       </div>
                       {checkoutFormError && (
                         <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-400">
@@ -1035,7 +1040,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       )}
                       {paymentConfig?.configured && (
                         <p className="text-xs text-white/55">
-                          After sending {paymentConfig.priceDisplay} to the FIB number above, submit this request so an admin can activate your account.
+                          After sending {paymentConfig.priceDisplay} to the FIB number above, submit this request and please wait up to 24 hours for admin activation.
                         </p>
                       )}
 

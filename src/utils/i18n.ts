@@ -193,12 +193,12 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'One app. Zero subscriptions.',
       oneTime: 'one-time',
       description:
-        'Includes the Windows 10/11 installer, all 14 customizable lyric modes, full Kurdish & Arabic font support, and instant account activation.',
+        'Includes the Windows 10/11 installer, all 14 customizable lyric modes, full Kurdish & Arabic font support, and activation within 24 hours after payment.',
       getWin: 'Get for Windows',
       downloadUnavailable: 'Windows installer temporarily unavailable',
       payOnline: 'Pay online',
       downloadBeforePayment:
-        'Sign up or sign in, send $3 via FIB, and wait for admin activation to unlock your Windows download.',
+        'Sign up or sign in, send $3 via FIB, and wait up to 24 hours for admin activation to unlock your Windows download.',
     },
     faqSection: {
       eyebrow: 'FAQ',
@@ -347,12 +347,12 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'یەک بەرنامە. بێ ئابوونەی مانگانە.',
       oneTime: 'تەنها یەکجار',
       description:
-        'پێکدێت لە داگرتنی ویندۆز ١٠/١١، هەموو ١٤ شێوازە جووڵاوەکان، پشتگیری تەواوی فۆنتی کوردی و عەرەبی، و کاراکردنی ڕاستەوخۆ بە هەژمار.',
+        'پێکدێت لە داگرتنی ویندۆز ١٠/١١، هەموو ١٤ شێوازە جووڵاوەکان، پشتگیری تەواوی فۆنتی کوردی و عەرەبی، و کاراکردن لە ماوەی ٢٤ کاتژمێردا دوای پارەدان.',
       getWin: 'داگرتن بۆ ویندۆز',
       downloadUnavailable: 'داگرتنی ویندۆز بە شێوەیەکی کاتی بەردەست نییە',
       payOnline: 'پارەدان بە ئۆنلاین',
       downloadBeforePayment:
-        'هەژمار دروستبکە یان بچۆ ژوورەوە، ٣ دۆلار بە FIB بنێرە، پاشان چاوەڕێی کاراکردنی ئەدمین بکە بۆ کردنەوەی داگرتنی ویندۆز.',
+        'هەژمار دروستبکە یان بچۆ ژوورەوە، ٣ دۆلار بە FIB بنێرە، و تا ٢٤ کاتژمێر چاوەڕێی کاراکردنی ئەدمین بکە بۆ کردنەوەی داگرتنی ویندۆز.',
     },
     faqSection: {
       eyebrow: 'پرسیارە باوەکان',
@@ -501,12 +501,12 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'تطبيق واحد. بلا اشتراكات.',
       oneTime: 'دفعة واحدة',
       description:
-        'يتضمن مثبت Windows 10/11، جميع أنماط الكلمات الـ 14 القابلة للتخصيص، دعم كامل للخطوط العربية والكردية، وتفعيل تلقائي عبر حسابك.',
+        'يتضمن مثبت Windows 10/11، جميع أنماط الكلمات الـ 14 القابلة للتخصيص، دعم كامل للخطوط العربية والكردية، والتفعيل خلال 24 ساعة بعد الدفع.',
       getWin: 'احصل على نسخة Windows',
       downloadUnavailable: 'تنزيل Windows غير متاح مؤقتًا',
       payOnline: 'ادفع عبر الإنترنت',
       downloadBeforePayment:
-        'أنشئ حسابًا أو سجّل الدخول، ادفع 3 دولارات عبر FIB، ثم انتظر تفعيل المسؤول لفتح تنزيل Windows.',
+        'أنشئ حسابًا أو سجّل الدخول، ادفع 3 دولارات عبر FIB، وانتظر حتى 24 ساعة لتفعيل المسؤول وفتح تنزيل Windows.',
     },
     faqSection: {
       eyebrow: 'الأسئلة الشائعة',
