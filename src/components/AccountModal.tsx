@@ -31,6 +31,7 @@ import {
   validateLoginInput,
   validateSignupInput,
 } from '../utils/accountStore';
+import { WINDOWS_INSTALLER_DOWNLOAD_URL } from '../utils/downloads';
 import { useUi } from '../utils/i18n';
 
 export type { PortalTab };
@@ -38,7 +39,6 @@ export type { PortalTab };
 interface AccountModalProps {
   isOpen: boolean;
   initialTab: PortalTab;
-  initialComputerId?: string | null;
   defaultOs: OsPlatform;
   currentUser: SyncroBytAccount | null;
   authHashSign?: AuthHashSign | null;
@@ -54,7 +54,7 @@ interface AccountModalProps {
   }) => Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> | { ok: boolean; error?: string; errors?: Record<string, string> };
   onSignOut: () => void;
   onLicensePurchased: (
-    input: { computerId: string; senderPhone: string }
+    input: { senderPhone: string }
   ) => Promise<PaymentOrder>;
   onRefreshPaymentOrder: () => Promise<PaymentOrder | null>;
 }
@@ -62,7 +62,6 @@ interface AccountModalProps {
 export const AccountModal: React.FC<AccountModalProps> = ({
   isOpen,
   initialTab,
-  initialComputerId,
   defaultOs,
   currentUser,
   authHashSign,
@@ -91,7 +90,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Checkout fields
   const [checkoutName, setCheckoutName] = useState('');
   const [checkoutEmail, setCheckoutEmail] = useState('');
-  const [computerId, setComputerId] = useState(initialComputerId ?? '');
   const [senderPhone, setSenderPhone] = useState('');
   const [osPlatform, setOsPlatform] = useState<OsPlatform>(defaultOs);
   const [checkoutErrors, setCheckoutErrors] = useState<Record<string, string>>({});
@@ -124,7 +122,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setPassword('');
       setIssuedLicense(null);
       setPaymentOrder(null);
-      setComputerId(initialComputerId ?? '');
       setSenderPhone('');
       setPaymentConfig(null);
       setPaymentConfigError(null);
@@ -134,7 +131,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialTab, initialComputerId]);
+  }, [isOpen, initialTab]);
 
   // Keep checkout prefilled if a user logs in / signs up inside the open modal
   useEffect(() => {
@@ -207,7 +204,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         })
         .catch(() => setCheckoutFormError('Could not refresh payment status.'))
         .finally(() => setIsRefreshingPayment(false));
-    }, 15000);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [isOpen, currentUser?.id, paymentOrder?.status]);
 
@@ -288,11 +285,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setCheckoutErrors(validation.errors);
       return;
     }
-    const normalizedComputerId = computerId.replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    if (!/^(?:SB)?[A-HJ-NP-Z2-9]{16}$/.test(normalizedComputerId)) {
-      setCheckoutErrors({ computerId: 'Enter the Computer ID shown in SyncroByt.' });
-      return;
-    }
     const senderDigits = senderPhone.replace(/\D/g, '').replace(/^(?:00964|964|0)/, '');
     if (!/^7\d{9}$/.test(senderDigits)) {
       setCheckoutErrors({ senderPhone: 'Enter the Iraqi mobile number used to send payment.' });
@@ -302,7 +294,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setIsSubmittingCheckout(true);
     try {
       const order = await onLicensePurchased({
-        computerId: normalizedComputerId,
         senderPhone,
       });
       setPaymentOrder(order);
@@ -343,6 +334,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
     setCopiedKey(true);
     window.setTimeout(() => setCopiedKey(false), 1800);
+  };
+
+  const handleDownloadInstaller = (os: OsPlatform) => {
+    if (os === 'windows') {
+      window.location.assign(WINDOWS_INSTALLER_DOWNLOAD_URL);
+    }
   };
 
   const tabLabels: Record<PortalTab, string> = {
@@ -567,12 +564,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <div className="pt-1">
                         <button
                           type="button"
-                          disabled
-                          title={t.licenseSection.downloadUnavailable}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white/60 text-black py-2.5 px-3 text-xs font-semibold cursor-not-allowed opacity-75"
+                          onClick={() => handleDownloadInstaller('windows')}
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
                         >
                           <Download className="h-3.5 w-3.5" />
-                          <span>{t.licenseSection.downloadUnavailable}</span>
+                          <span>{t.licenseSection.getWin}</span>
                         </button>
                       </div>
                     </div>
@@ -594,12 +590,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </div>
                       <button
                         type="button"
-                        disabled
-                        title={t.licenseSection.downloadUnavailable}
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 py-2.5 text-xs font-semibold text-white cursor-not-allowed opacity-75"
+                        onClick={() => handleDownloadInstaller('windows')}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10 cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        <span>{t.licenseSection.downloadUnavailable}</span>
+                        <span>{t.licenseSection.getWin}</span>
                       </button>
                       <button
                         type="button"
@@ -622,24 +617,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   noValidate
                 >
                   {pendingCheckoutAfterAuth && (
-                    <>
-                      <div
-                        data-testid="checkout-auth-gate-note"
-                        className="rounded-xl border border-[#A855F7]/30 bg-[#8B5CF6]/12 px-3.5 py-2.5 text-xs text-[#E9D5FF]"
-                      >
-                        Sign in or create your SyncroByt account to unlock {LICENSE_PRICE_DISPLAY} checkout.
-                      </div>
-                      {initialComputerId && (
-                        <div
-                          data-testid="signup-computer-id"
-                          className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs text-white/70"
-                        >
-                          <span>Your Computer ID</span>
-                          <p className="mt-1 font-mono text-sm text-[#E9D5FF]">{initialComputerId}</p>
-                          <p className="mt-1">It will be filled in at checkout after you create your account.</p>
-                        </div>
-                      )}
-                    </>
+                    <div
+                      data-testid="checkout-auth-gate-note"
+                      className="rounded-xl border border-[#A855F7]/30 bg-[#8B5CF6]/12 px-3.5 py-2.5 text-xs text-[#E9D5FF]"
+                    >
+                      Sign in or create your SyncroByt account to unlock {LICENSE_PRICE_DISPLAY} checkout.
+                    </div>
                   )}
                   {activeTab === 'signup' && (
                     <div>
@@ -770,13 +753,29 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             <span className="text-white/55">Amount</span>
                             <span className="font-semibold text-white">{paymentOrder.priceDisplay}</span>
                           </div>
-                          <div className="flex justify-between gap-3">
+                          <div className="flex justify-between gap-3 items-center">
                             <span className="text-white/55">Receiver</span>
-                            <span className="font-mono text-white">{paymentConfig?.receiverPhone ?? 'Loading…'}</span>
+                            <button
+                              type="button"
+                              onClick={() => paymentConfig?.receiverPhone && handleCopyKey(paymentConfig.receiverPhone)}
+                              className="inline-flex items-center gap-1.5 font-mono text-white hover:text-[#E9D5FF] cursor-pointer"
+                              title="Copy receiver phone"
+                            >
+                              <span>{paymentConfig?.receiverPhone ?? 'Loading…'}</span>
+                              {paymentConfig?.receiverPhone && <Copy className="h-3 w-3 text-[#C084FC]" />}
+                            </button>
                           </div>
-                          <div className="flex justify-between gap-3">
+                          <div className="flex justify-between gap-3 items-center">
                             <span className="text-white/55">Payment reference</span>
-                            <span className="font-mono font-bold text-[#E9D5FF]">{paymentOrder.referenceCode}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyKey(paymentOrder.referenceCode)}
+                              className="inline-flex items-center gap-1.5 font-mono font-bold text-[#E9D5FF] hover:text-white cursor-pointer"
+                              title="Copy payment reference"
+                            >
+                              <span>{paymentOrder.referenceCode}</span>
+                              <Copy className="h-3 w-3 text-[#C084FC]" />
+                            </button>
                           </div>
                           <div className="flex justify-between gap-3">
                             <span className="text-white/55">Your sender number</span>
@@ -784,7 +783,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </div>
                         </div>
                         <p className="text-xs text-white/60">
-                          Your key will appear here after an admin verifies the payment. This key is for Computer ID {paymentOrder.computerId}.
+                          Checking automatically every few seconds — once your FIB transfer is detected, your account activates immediately.
                         </p>
                       </div>
                       {checkoutFormError && (
@@ -846,34 +845,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                       <div>
                         <label
-                          htmlFor="checkout-computer-id"
-                          className="block text-xs text-white/60 mb-1.5"
-                        >
-                          SyncroByt Computer ID
-                        </label>
-                        <input
-                          id="checkout-computer-id"
-                          type="text"
-                          value={computerId}
-                          onChange={(e) => setComputerId(e.target.value.toUpperCase())}
-                          placeholder="SB-ABCD-EFGH-JKLM-NPQR"
-                          autoComplete="off"
-                          className="w-full rounded-xl border border-white/14 bg-black/90 px-3.5 py-2.5 font-mono text-sm text-white placeholder:text-white/28 focus:border-[#A855F7] focus:outline-none transition-colors"
-                        />
-                        {checkoutErrors.computerId && (
-                          <p role="alert" className="mt-1 text-xs text-rose-400">
-                            {checkoutErrors.computerId}
-                          </p>
-                        )}
-                        <p className="mt-1 text-[11px] text-white/45">
-                          {initialComputerId
-                            ? 'Auto-filled from SyncroByt on this PC. The key will be bound to this device.'
-                            : 'Copy it from SyncroByt’s activation screen. The key is bound to this PC.'}
-                        </p>
-                      </div>
-
-                      <div>
-                        <label
                           htmlFor="checkout-sender-phone"
                           className="block text-xs text-white/60 mb-1.5"
                         >
@@ -893,6 +864,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             {checkoutErrors.senderPhone}
                           </p>
                         )}
+                        <p className="mt-1 text-[11px] text-white/45">
+                          No Computer ID needed — once you pay, sign in inside SyncroByt to unlock automatically.
+                        </p>
                       </div>
 
                       {paymentOrder?.status === 'rejected' && (
@@ -983,12 +957,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <div>
                           <button
                             type="button"
-                            disabled
-                            title={t.licenseSection.downloadUnavailable}
-                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white/60 text-black py-2.5 px-3 text-xs font-semibold cursor-not-allowed opacity-75"
+                            onClick={() => handleDownloadInstaller('windows')}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
                           >
                             <Download className="h-3.5 w-3.5" />
-                            <span>{t.licenseSection.downloadUnavailable}</span>
+                            <span>{t.licenseSection.getWin}</span>
                           </button>
                         </div>
                       </div>

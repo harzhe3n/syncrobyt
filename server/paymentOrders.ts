@@ -10,7 +10,7 @@ export interface PaymentOrder {
   userId: string;
   fullName: string;
   email: string;
-  computerId: string;
+  computerId?: string | null;
   senderPhone: string;
   priceDisplay: string;
   createdAt: string;
@@ -103,6 +103,14 @@ export class PaymentOrderStore {
     return [...this.orders]
       .reverse()
       .find((order) => order.userId === userId && order.status === 'pending') ?? null;
+  }
+
+  updatePendingSenderPhone(id: string, senderPhone: string): PaymentOrder | null {
+    const order = this.findById(id);
+    if (!order || order.status !== 'pending') return null;
+    order.senderPhone = senderPhone;
+    this.saveToDisk();
+    return order;
   }
 
   latestForUser(userId: string): PaymentOrder | null {

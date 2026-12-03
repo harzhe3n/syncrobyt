@@ -280,11 +280,10 @@ public static class Program
             if (!Core.SecurityGuard.VerifyAll(includeBinary: true)) { app.Shutdown(); return; }
 #endif
             // Every edition requires activation before any app UI or service is started.
-            if (!Core.Licensing.IsActivated())
+            if (!Core.Licensing.IsActivated() && !await SignInWindow.TryRestoreSessionAsync())
             {
                 if (new SignInWindow().ShowDialog() != true) { app.Shutdown(); return; }
-                if (new UI.Glass.ActivateWindow().ShowDialog() != true) { app.Shutdown(); return; }
-                if (!Core.Licensing.IsActivated()) { app.Shutdown(); return; }
+                if (!Core.Licensing.IsActivated() && !SignInWindow.IsAccountLicensed) { app.Shutdown(); return; }
             }
 #if TRIAL
             var trial = Core.TrialGate.Check();
@@ -348,7 +347,7 @@ public static class Program
             };
             trialTimer.Start();
 #endif
-            Core.SecurityGuard.StartWatchdog(() => Core.Licensing.IsActivated());
+            Core.SecurityGuard.StartWatchdog(() => Core.Licensing.IsActivated() || SignInWindow.IsAccountLicensed);
 
             var hotkey = new Hotkey(() => { bool behind = !(settings.BehindApps && !settings.OnTopOfEverything); settings.BehindApps = behind; if (behind) settings.OnTopOfEverything = false; settings.Save(); });
             app.Exit += (_, _) => { hotkey.Dispose(); KeepAwake.Set(false); };

@@ -192,12 +192,12 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'One app. Zero subscriptions.',
       oneTime: 'one-time',
       description:
-        'Includes the Windows 10/11 installer, all 14 customizable lyric modes, full Kurdish & Arabic font support, and hardware-bound activation for your PC.',
+        'Includes the Windows 10/11 installer, all 14 customizable lyric modes, full Kurdish & Arabic font support, and instant account activation.',
       getWin: 'Get for Windows',
       downloadUnavailable: 'Windows installer temporarily unavailable',
       payOnline: 'Pay online',
       downloadBeforePayment:
-        'Download and install the app first. Copy its Computer ID, then submit it and pay online to activate.',
+        'Sign in or create an account, then pay $3 via FIB to activate SyncroByt automatically — no Computer ID needed.',
     },
     faqSection: {
       eyebrow: 'FAQ',
@@ -345,12 +345,12 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'یەک بەرنامە. بێ ئابوونەی مانگانە.',
       oneTime: 'تەنها یەکجار',
       description:
-        'پێکدێت لە داگرتنی ویندۆز ١٠/١١، هەموو ١٤ شێوازە جووڵاوەکان، پشتگیری تەواوی فۆنتی کوردی و عەرەبی، و کاراکردن بۆ کۆمپیوتەرەکەت.',
+        'پێکدێت لە داگرتنی ویندۆز ١٠/١١، هەموو ١٤ شێوازە جووڵاوەکان، پشتگیری تەواوی فۆنتی کوردی و عەرەبی، و کاراکردنی ڕاستەوخۆ بە هەژمار.',
       getWin: 'داگرتن بۆ ویندۆز',
       downloadUnavailable: 'داگرتنی ویندۆز بە شێوەیەکی کاتی بەردەست نییە',
       payOnline: 'پارەدان بە ئۆنلاین',
       downloadBeforePayment:
-        'سەرەتا بەرنامەکە دابەزێنە و دایبمەزرێنە. ناسنامەی کۆمپیوتەرەکەت کۆپی بکە، پاشان لە ماڵپەڕەکە بنێرە و پارە بدە بۆ چالاککردن.',
+        'هەژمار دروستبکە یان بچۆ ژوورەوە، پاشان ٣ دۆلار بە FIB بنێرە بۆ چالاککردنی خۆکار — بێ پێویستی بە ناسنامەی کۆمپیوتەر.',
     },
     faqSection: {
       eyebrow: 'پرسیارە باوەکان',
@@ -498,12 +498,12 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       heading: 'تطبيق واحد. بلا اشتراكات.',
       oneTime: 'دفعة واحدة',
       description:
-        'يتضمن مثبت Windows 10/11، جميع أنماط الكلمات الـ 14 القابلة للتخصيص، دعم كامل للخطوط العربية والكردية، وتفعيل لجهازك.',
+        'يتضمن مثبت Windows 10/11، جميع أنماط الكلمات الـ 14 القابلة للتخصيص، دعم كامل للخطوط العربية والكردية، وتفعيل تلقائي عبر حسابك.',
       getWin: 'احصل على نسخة Windows',
       downloadUnavailable: 'تنزيل Windows غير متاح مؤقتًا',
       payOnline: 'ادفع عبر الإنترنت',
       downloadBeforePayment:
-        'نزّل التطبيق وثبّته أولاً. انسخ معرّف الكمبيوتر، ثم أرسله وادفع عبر الموقع لتفعيل البرنامج.',
+        'سجّل الدخول أو أنشئ حسابًا، ثم ادفع 3 دولارات عبر FIB لتفعيل SyncroByt تلقائيًا — بدون معرّف كمبيوتر.',
     },
     faqSection: {
       eyebrow: 'الأسئلة الشائعة',

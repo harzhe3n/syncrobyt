@@ -12,7 +12,6 @@ import { FaqAndClosingSection } from './components/FaqAndClosingSection';
 import { Footer } from './components/StudioModalsAndFooter';
 import { AccountModal, PortalTab } from './components/AccountModal';
 import { AdminDashboard } from './components/AdminDashboard';
-import { parseComputerIdHandoff } from './utils/computerIdHandoff';
 import { UiProvider } from './utils/i18n';
 import {
   DEMO_TRACKS,
@@ -44,28 +43,27 @@ function SyncroBytShell() {
   const [isPortalOpen, setIsPortalOpen] = useState<boolean>(false);
   const [portalTab, setPortalTab] = useState<PortalTab>('signup');
   const [checkoutOs, setCheckoutOs] = useState<OsPlatform>('windows');
-  const [handoffComputerId, setHandoffComputerId] = useState<string | null>(null);
 
   const [currentUser, setCurrentUser] = useState<SyncroBytAccount | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(() => loadAuthToken());
   const [authHashSign, setAuthHashSign] = useState<AuthHashSign | null>(() => loadAuthHashSign());
 
   useEffect(() => {
-    const fragment = window.location.hash;
-    const params = new URLSearchParams(fragment.startsWith('#') ? fragment.slice(1) : fragment);
-    if (!params.has('computerId')) return;
-
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${window.location.pathname}${window.location.search}`
-    );
-    const computerId = parseComputerIdHandoff(fragment);
-    if (!computerId) return;
-
-    setHandoffComputerId(computerId);
-    setPortalTab('checkout');
-    setIsPortalOpen(true);
+    const rawHash = window.location.hash.replace(/^#/, '').trim().toLowerCase();
+    if (
+      rawHash === 'signup' ||
+      rawHash === 'login' ||
+      rawHash === 'checkout' ||
+      rawHash === 'account'
+    ) {
+      setPortalTab(rawHash);
+      setIsPortalOpen(true);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${window.location.search}`
+      );
+    }
   }, []);
   useEffect(() => {
     let active = true;
@@ -166,7 +164,7 @@ function SyncroBytShell() {
   };
 
   const handleLicensePurchased = async (
-    input: { computerId: string; senderPhone: string }
+    input: { senderPhone: string }
   ): Promise<PaymentOrder> => {
     if (!currentUser) {
       throw new Error('Sign in before creating a payment request.');
@@ -223,7 +221,6 @@ function SyncroBytShell() {
         <AccountModal
           isOpen={isPortalOpen}
           initialTab={portalTab}
-          initialComputerId={handoffComputerId}
           defaultOs={checkoutOs}
           currentUser={currentUser}
           authHashSign={authHashSign}

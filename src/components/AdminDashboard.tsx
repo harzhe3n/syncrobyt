@@ -12,7 +12,6 @@ type FreeAccountForm = {
   fullName: string;
   email: string;
   password: string;
-  computerId: string;
 };
 
 export const AdminDashboard: React.FC = () => {
@@ -26,13 +25,11 @@ export const AdminDashboard: React.FC = () => {
     fullName: '',
     email: '',
     password: '',
-    computerId: '',
   });
   const [isCreatingFreeAccount, setIsCreatingFreeAccount] = useState(false);
   const [freeAccountError, setFreeAccountError] = useState<string | null>(null);
   const [freeAccountResult, setFreeAccountResult] = useState<{
     email: string;
-    computerId: string;
     key: string;
   } | null>(null);
 
@@ -83,14 +80,9 @@ export const AdminDashboard: React.FC = () => {
   const handleCreateFreeAccount = async (event: React.FormEvent) => {
     event.preventDefault();
     if (isCreatingFreeAccount) return;
-    const computerId = freeAccountForm.computerId.replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    if (!/^(?:SB)?[A-HJ-NP-Z2-9]{16}$/.test(computerId)) {
-      setFreeAccountError('Enter a valid SyncroByt Computer ID.');
-      return;
-    }
     if (
       !window.confirm(
-        `Create a free account and issue a license for ${freeAccountForm.email} on ${computerId}?`
+        `Create a free licensed account for ${freeAccountForm.email}?`
       )
     ) {
       return;
@@ -100,7 +92,7 @@ export const AdminDashboard: React.FC = () => {
     setFreeAccountError(null);
     setFreeAccountResult(null);
     const result = await createFreeAccountWithApi(
-      { ...freeAccountForm, computerId },
+      freeAccountForm,
       adminSecret
     );
     setIsCreatingFreeAccount(false);
@@ -111,10 +103,9 @@ export const AdminDashboard: React.FC = () => {
 
     setFreeAccountResult({
       email: result.account.email,
-      computerId: result.account.license.computerId ?? computerId,
       key: result.account.license.key,
     });
-    setFreeAccountForm({ fullName: '', email: '', password: '', computerId: '' });
+    setFreeAccountForm({ fullName: '', email: '', password: '' });
   };
 
   const pendingOrders = orders.filter((order) => order.status === 'pending');
@@ -129,7 +120,7 @@ export const AdminDashboard: React.FC = () => {
           </p>
           <h1 className="mt-2 text-3xl font-semibold">Payment approvals</h1>
           <p className="mt-2 text-sm text-white/60">
-            Verify the transfer in FIB before approving. Approval issues a key bound to the buyer’s Computer ID.
+            Payments sent via FIB auto-approve when matched by the webhook, or you can manually approve pending requests below.
           </p>
         </header>
 
@@ -178,7 +169,7 @@ export const AdminDashboard: React.FC = () => {
                   setAdminSecret('');
                   setSecretInput('');
                   setOrders([]);
-                  setFreeAccountForm({ fullName: '', email: '', password: '', computerId: '' });
+                  setFreeAccountForm({ fullName: '', email: '', password: '' });
                   setFreeAccountError(null);
                   setFreeAccountResult(null);
                 }}
@@ -201,7 +192,7 @@ export const AdminDashboard: React.FC = () => {
             <section className="rounded-2xl border border-violet-300/20 bg-violet-300/[0.04] p-5">
               <h2 className="text-lg font-semibold">Create a free account and license</h2>
               <p className="mt-1 text-sm text-white/55">
-                This admin-only action skips payment and binds the free activation key to the supplied Computer ID.
+                This admin-only action skips payment and activates the account immediately.
               </p>
               <form onSubmit={handleCreateFreeAccount} className="mt-4 grid gap-3 sm:grid-cols-2">
                 <label className="text-xs text-white/65">
@@ -230,7 +221,7 @@ export const AdminDashboard: React.FC = () => {
                     className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-violet-400"
                   />
                 </label>
-                <label className="text-xs text-white/65">
+                <label className="text-xs text-white/65 sm:col-span-2">
                   Temporary password
                   <input
                     type="password"
@@ -242,19 +233,6 @@ export const AdminDashboard: React.FC = () => {
                     required
                     minLength={6}
                     className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-violet-400"
-                  />
-                </label>
-                <label className="text-xs text-white/65">
-                  SyncroByt Computer ID
-                  <input
-                    value={freeAccountForm.computerId}
-                    onChange={(event) =>
-                      setFreeAccountForm({ ...freeAccountForm, computerId: event.target.value.toUpperCase() })
-                    }
-                    placeholder="SB-ABCD-EFGH-JKLM-NPQR"
-                    autoComplete="off"
-                    required
-                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-violet-400"
                   />
                 </label>
                 <button
@@ -274,7 +252,6 @@ export const AdminDashboard: React.FC = () => {
                 <div role="status" className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] p-4 text-sm">
                   <p className="font-semibold text-emerald-200">Free account and activation key created.</p>
                   <p className="mt-2 text-white/65">Account: {freeAccountResult.email}</p>
-                  <p className="text-white/65">Computer ID: <span className="font-mono">{freeAccountResult.computerId}</span></p>
                   <p className="mt-2 break-all font-mono text-emerald-100">{freeAccountResult.key}</p>
                   <p className="mt-2 text-xs text-white/50">
                     Give the customer their login details and this key through a secure channel.
@@ -309,8 +286,8 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                       <dl className="mt-4 grid gap-3 rounded-xl bg-black/40 p-3 text-sm sm:grid-cols-2">
                         <div>
-                          <dt className="text-xs text-white/45">Computer ID</dt>
-                          <dd className="mt-1 break-all font-mono">{order.computerId}</dd>
+                          <dt className="text-xs text-white/45">Activation type</dt>
+                          <dd className="mt-1 break-all font-mono">{order.computerId || 'Account License'}</dd>
                         </div>
                         <div>
                           <dt className="text-xs text-white/45">Sender phone</dt>

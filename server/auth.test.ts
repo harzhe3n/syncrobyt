@@ -112,11 +112,11 @@ test('accounts only receive a license after an admin approves a pending payment 
     const publicDownload = await fetch(`${baseUrl}/api/download/windows`, {
       redirect: 'manual',
     });
-    assert.equal(publicDownload.status, 503);
+    assert.equal(publicDownload.status, 302);
     assert.equal(publicDownload.headers.get('cache-control'), 'no-store');
     assert.equal(
-      (await publicDownload.json()).error,
-      'Windows installer downloads are temporarily unavailable while we prepare an activation-required release.'
+      publicDownload.headers.get('location'),
+      'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe'
     );
 
     // 1. Register a new account
@@ -214,7 +214,7 @@ test('accounts only receive a license after an admin approves a pending payment 
     });
     assert.equal(licRes.status, 410);
 
-    // 8. Invalid device IDs cannot create an order.
+    // 8. Invalid optional device IDs cannot create an order.
     const invalidOrder = await fetch(`${baseUrl}/api/payment/orders`, {
       method: 'POST',
       headers: {
@@ -225,7 +225,7 @@ test('accounts only receive a license after an admin approves a pending payment 
     });
     assert.equal(invalidOrder.status, 400);
 
-    // 9. A valid request remains pending and does not issue a license.
+    // 9. A valid request without Computer ID remains pending and does not issue a license.
     const orderRes = await fetch(`${baseUrl}/api/payment/orders`, {
       method: 'POST',
       headers: {
@@ -233,16 +233,16 @@ test('accounts only receive a license after an admin approves a pending payment 
         Authorization: `Bearer ${loginJson.token}`,
       },
       body: JSON.stringify({
-        computerId: 'SB-ABCD-EFGH-JKLM-NPQR',
         senderPhone: '07515323868',
       }),
     });
     assert.equal(orderRes.status, 201);
     const orderJson = (await orderRes.json()) as {
       ok: boolean;
-      order: { id: string; referenceCode: string; status: string };
+      order: { id: string; referenceCode: string; status: string; computerId?: string | null };
     };
     assert.equal(orderJson.order.status, 'pending');
+    assert.equal(orderJson.order.computerId, null);
     assert.match(orderJson.order.referenceCode, /^SB[A-HJ-NP-Z2-9]{4}$/);
 
     const pendingMeRes = await fetch(`${baseUrl}/api/payment/orders/mine`, {
@@ -275,7 +275,7 @@ test('accounts only receive a license after an admin approves a pending payment 
       order: { status: string; licenseKey: string };
     };
     assert.equal(approvedJson.order.status, 'approved');
-    assert.equal(approvedJson.order.licenseKey, 'TEST-KEY-SB-ABCD-EFGH-JKLM-NPQR');
+    assert.match(approvedJson.order.licenseKey, /^SYNC-2026-[A-F0-9]{4}-[A-F0-9]{4}$/);
 
     // 11. The buyer can now retrieve their license and updated account proof.
     const paidMeRes = await fetch(`${baseUrl}/api/payment/orders/mine`, {
@@ -284,12 +284,12 @@ test('accounts only receive a license after an admin approves a pending payment 
     const paidMe = (await paidMeRes.json()) as {
       ok: boolean;
       order: { status: string; licenseKey: string };
-      account: { license: { key: string; computerId: string } };
+      account: { license: { key: string; computerId?: string | null } };
       hashSign: { signature: string };
     };
     assert.equal(paidMe.order.status, 'approved');
     assert.equal(paidMe.account.license.key, paidMe.order.licenseKey);
-    assert.equal(paidMe.account.license.computerId, 'SB-ABCD-EFGH-JKLM-NPQR');
+    assert.equal(paidMe.account.license.computerId, undefined);
     assert.ok(paidMe.hashSign.signature);
 
     // 12. Repeated approval returns the original key, without issuing another one.
@@ -311,13 +311,12 @@ test('accounts only receive a license after an admin approves a pending payment 
   });
 });
 
-test('admin can create a free customer account with a Computer ID-bound license', async () => {
+test('admin can create a free customer account without requiring a Computer ID', async () => {
   await withServer(async (baseUrl) => {
     const body = {
       fullName: 'Free Customer',
       email: 'free@example.com',
       password: 'temporary-password',
-      computerId: 'SB-ABCD-EFGH-JKLM-NPQR',
     };
 
     const denied = await fetch(`${baseUrl}/api/admin/accounts/free`, {
@@ -364,8 +363,8 @@ test('admin can create a free customer account with a Computer ID-bound license'
     assert.equal(createdJson.account.passwordHash, undefined);
     const freeLicense = createdJson.account.license;
     assert.ok(freeLicense);
-    assert.equal(freeLicense.key, 'TEST-KEY-SB-ABCD-EFGH-JKLM-NPQR');
-    assert.equal(freeLicense.computerId, 'SB-ABCD-EFGH-JKLM-NPQR');
+    assert.match(freeLicense.key, /^SYNC-2026-[A-F0-9]{4}-[A-F0-9]{4}$/);
+    assert.equal(freeLicense.computerId, undefined);
     assert.equal(freeLicense.priceDisplay, 'Free (admin grant)');
     assert.ok(Number.isFinite(Date.parse(freeLicense.purchasedAt)));
 
@@ -376,10 +375,10 @@ test('admin can create a free customer account with a Computer ID-bound license'
     });
     assert.equal(login.status, 200);
     const loginJson = (await login.json()) as {
-      account: { license: { key: string; computerId: string } | null };
+      account: { license: { key: string; computerId?: string | null } | null };
     };
     assert.equal(loginJson.account.license?.key, createdJson.account.license?.key);
-    assert.equal(loginJson.account.license?.computerId, body.computerId);
+    assert.equal(loginJson.account.license?.computerId, undefined);
 
     const duplicate = await fetch(`${baseUrl}/api/admin/accounts/free`, {
       method: 'POST',

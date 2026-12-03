@@ -10,7 +10,7 @@ export interface SyncroBytLicense {
   osPlatform: OsPlatform;
   purchasedAt: string;
   priceDisplay: string;
-  computerId?: string;
+  computerId?: string | null;
 }
 
 export interface StoredAccount {
@@ -261,7 +261,7 @@ export class UserStore {
 
   attachLicenseWithKey(
     userId: string,
-    computerId: string,
+    computerId: string | null | undefined,
     key: string,
     priceDisplay: string
   ): {
@@ -278,7 +278,7 @@ export class UserStore {
 
     const current = this.accounts[idx];
     if (current.license) {
-      if (current.license.computerId === computerId && current.license.key === key) {
+      if ((current.license.computerId ?? null) === (computerId ?? null) && current.license.key === key) {
         return {
           ok: true,
           status: 200,
@@ -298,7 +298,7 @@ export class UserStore {
       osPlatform: 'windows',
       purchasedAt: new Date().toISOString(),
       priceDisplay,
-      computerId,
+      ...(computerId ? { computerId } : {}),
     };
     const updated: StoredAccount = { ...current, license };
     this.accounts[idx] = updated;

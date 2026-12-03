@@ -10,6 +10,11 @@ import {
   verifyAuthToken,
   verifySignedAuthProof,
 } from './authCrypto.ts';
+import {
+  matchPendingFibOrder,
+  ProcessedFibTxStore,
+  verifyFibWebhookAuth,
+} from './fibPayment.ts';
 import { createLicenseKey, normalizeComputerId } from './licenseKeys.ts';
 import { PaymentOrder, PaymentOrderStore } from './paymentOrders.ts';
 import {
@@ -17,13 +22,21 @@ import {
   normalizeIraqPhone,
   PublicPaymentConfig,
 } from './paymentConfig.ts';
-import { OsPlatform, PublicAccount, toPublicAccount, UserStore } from './userStore.ts';
+import {
+  generateServerLicenseKey,
+  OsPlatform,
+  PublicAccount,
+  toPublicAccount,
+  UserStore,
+} from './userStore.ts';
 
 export interface ServerAppOptions {
   store?: UserStore;
   orders?: PaymentOrderStore;
+  processedFibStore?: ProcessedFibTxStore;
   secret?: string;
   adminSecret?: string;
+  fibWebhookSecret?: string;
   paymentConfig?: PublicPaymentConfig;
   licenseKeyGenerator?: (computerId: string) => string;
   serveStatic?: boolean;
@@ -106,11 +119,20 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   const router = Router();
   const store = options.store ?? new UserStore();
   const orders = options.orders ?? new PaymentOrderStore();
+  const processedFibStore = options.processedFibStore ?? new ProcessedFibTxStore();
   const secret = options.secret ?? getAuthSecret();
   const adminSecret = options.adminSecret ?? process.env.ADMIN_SECRET?.trim() ?? '';
+  const fibWebhookSecret =
+    options.fibWebhookSecret ?? process.env.FIB_WEBHOOK_SECRET?.trim() ?? '';
   const paymentConfig = options.paymentConfig ?? getManualPaymentConfig();
 
-  router.use(express.json());
+  router.use(
+    express.json({
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    })
+  );
 
   router.get('/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'syncrobyt-auth', timestamp: new Date().toISOString() });
@@ -118,10 +140,10 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
 
   router.get('/download/windows', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.status(503).json({
-      ok: false,
-      error: 'Windows installer downloads are temporarily unavailable while we prepare an activation-required release.',
-    });
+    const installerUrl =
+      process.env.WINDOWS_INSTALLER_URL?.trim() ||
+      'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe';
+    res.redirect(302, installerUrl);
   });
   router.post('/auth/register', (req: Request, res: Response) => {
     const { fullName, email, password } = req.body ?? {};
@@ -259,7 +281,11 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   });
 
   router.get('/payment/config', (_req: Request, res: Response) => {
-    res.status(200).json({ ok: true, payment: paymentConfig });
+    res.status(200).json({
+      ok: true,
+      payment: paymentConfig,
+      fibWebhookConfigured: fibWebhookSecret.length >= 16,
+    });
   });
 
   router.post('/payment/orders', (req: Request, res: Response) => {
@@ -276,7 +302,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     }
 
     if (!paymentConfig.configured) {
-      res.status(503).json({ ok: false, error: 'Manual payment is not configured yet.' });
+      res.status(503).json({ ok: false, error: 'FIB payment is not configured yet.' });
       return;
     }
 
@@ -290,12 +316,15 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       return;
     }
 
-    const computerIdInput =
-      typeof req.body?.computerId === 'string' ? req.body.computerId : '';
-    const computerId = normalizeComputerId(computerIdInput);
-    if (!computerId) {
-      res.status(400).json({ ok: false, error: 'Enter a valid SyncroByt Computer ID.' });
-      return;
+    const rawComputerId =
+      typeof req.body?.computerId === 'string' ? req.body.computerId.trim() : '';
+    let computerId: string | null = null;
+    if (rawComputerId.length > 0) {
+      computerId = normalizeComputerId(rawComputerId);
+      if (!computerId) {
+        res.status(400).json({ ok: false, error: 'Enter a valid SyncroByt Computer ID.' });
+        return;
+      }
     }
 
     const senderPhoneInput =
@@ -308,14 +337,11 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
 
     const existing = orders.findPendingForUser(account.id);
     if (existing) {
-      if (existing.computerId !== computerId || existing.senderPhone !== senderPhone) {
-        res.status(409).json({
-          ok: false,
-          error: 'You already have a pending payment request. Refresh it or contact support before creating another.',
-        });
-        return;
-      }
-      res.status(200).json({ ok: true, order: publicOrder(existing) });
+      const updated =
+        existing.senderPhone !== senderPhone
+          ? orders.updatePendingSenderPhone(existing.id, senderPhone) ?? existing
+          : existing;
+      res.status(200).json({ ok: true, order: publicOrder(updated) });
       return;
     }
 
@@ -378,28 +404,36 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     return true;
   };
 
+  const mintLicenseKey = (computerId?: string | null): string => {
+    if (computerId) {
+      if (options.licenseKeyGenerator) {
+        return options.licenseKeyGenerator(computerId);
+      }
+      const privateKey = process.env.SYNCROBYT_LICENSE_PRIVATE_KEY_B64?.trim() ?? '';
+      if (privateKey) {
+        return createLicenseKey(computerId, privateKey);
+      }
+    }
+    return generateServerLicenseKey();
+  };
+
   router.post('/admin/accounts/free', (req: Request, res: Response) => {
     if (!authorizeAdmin(req, res)) return;
 
-    const computerIdInput =
-      typeof req.body?.computerId === 'string' ? req.body.computerId : '';
-    const computerId = normalizeComputerId(computerIdInput);
-    if (!computerId) {
-      res.status(400).json({ ok: false, error: 'Enter a valid SyncroByt Computer ID.' });
-      return;
-    }
-
-    const privateKey = process.env.SYNCROBYT_LICENSE_PRIVATE_KEY_B64?.trim() ?? '';
-    if (!options.licenseKeyGenerator && !privateKey) {
-      res.status(503).json({ ok: false, error: 'License signing is not configured on the server.' });
-      return;
+    const rawComputerId =
+      typeof req.body?.computerId === 'string' ? req.body.computerId.trim() : '';
+    let computerId: string | null = null;
+    if (rawComputerId.length > 0) {
+      computerId = normalizeComputerId(rawComputerId);
+      if (!computerId) {
+        res.status(400).json({ ok: false, error: 'Enter a valid SyncroByt Computer ID.' });
+        return;
+      }
     }
 
     let licenseKey: string;
     try {
-      licenseKey = options.licenseKeyGenerator
-        ? options.licenseKeyGenerator(computerId)
-        : createLicenseKey(computerId, privateKey);
+      licenseKey = mintLicenseKey(computerId);
     } catch (error) {
       console.error('Could not generate an admin-granted SyncroByt license key:', error);
       res.status(500).json({ ok: false, error: 'Could not generate the activation key.' });
@@ -417,7 +451,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
         osPlatform: 'windows',
         purchasedAt: new Date().toISOString(),
         priceDisplay: 'Free (admin grant)',
-        computerId,
+        ...(computerId ? { computerId } : {}),
       }
     );
     if (!created.ok || !created.account) {
@@ -437,48 +471,32 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     res.status(200).json({ ok: true, orders: orders.list() });
   });
 
-  router.post('/admin/orders/:id/approve', (req: Request, res: Response) => {
-    if (!authorizeAdmin(req, res)) return;
-    const order = orders.findById(req.params.id);
-    if (!order) {
-      res.status(404).json({ ok: false, error: 'Payment request not found.' });
-      return;
-    }
+  const approvePendingOrder = (
+    order: PaymentOrder
+  ): { ok: true; order: PaymentOrder } | { ok: false; status: number; error: string } => {
     if (order.status === 'approved' && order.licenseKey) {
-      res.status(200).json({ ok: true, order });
-      return;
+      return { ok: true, order };
     }
     if (order.status !== 'pending') {
-      res.status(409).json({ ok: false, error: 'Only pending payment requests can be approved.' });
-      return;
+      return { ok: false, status: 409, error: 'Only pending payment requests can be approved.' };
     }
 
     const account = store.findById(order.userId);
     if (!account) {
-      res.status(404).json({ ok: false, error: 'The buyer account no longer exists.' });
-      return;
+      return { ok: false, status: 404, error: 'The buyer account no longer exists.' };
     }
 
     let licenseKey = account.license?.key;
     if (account.license) {
-      if (account.license.computerId !== order.computerId || !licenseKey) {
-        res.status(409).json({ ok: false, error: 'The buyer already has a different active license.' });
-        return;
+      if ((account.license.computerId ?? null) !== (order.computerId ?? null) || !licenseKey) {
+        return { ok: false, status: 409, error: 'The buyer already has a different active license.' };
       }
     } else {
-      const privateKey = process.env.SYNCROBYT_LICENSE_PRIVATE_KEY_B64?.trim() ?? '';
-      if (!options.licenseKeyGenerator && !privateKey) {
-        res.status(503).json({ ok: false, error: 'License signing is not configured on the server.' });
-        return;
-      }
       try {
-        licenseKey = options.licenseKeyGenerator
-          ? options.licenseKeyGenerator(order.computerId)
-          : createLicenseKey(order.computerId, privateKey);
+        licenseKey = mintLicenseKey(order.computerId);
       } catch (error) {
-        console.error('Could not generate an approved SyncroByt license key:', error);
-        res.status(500).json({ ok: false, error: 'Could not generate the activation key.' });
-        return;
+        console.error('Could not generate a SyncroByt license key:', error);
+        return { ok: false, status: 500, error: 'Could not generate the activation key.' };
       }
     }
 
@@ -489,24 +507,118 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       order.priceDisplay
     );
     if (!attached.ok || !attached.license || !attached.account) {
-      res.status(attached.status).json({ ok: false, error: attached.error });
-      return;
+      return {
+        ok: false,
+        status: attached.status,
+        error: attached.error ?? 'Could not attach license to account.',
+      };
     }
 
     try {
       const approved = orders.approve(order.id, attached.license.key);
       if (!approved) {
-        res.status(404).json({ ok: false, error: 'Payment request not found.' });
-        return;
+        return { ok: false, status: 404, error: 'Payment request not found.' };
       }
-      res.status(200).json({ ok: true, order: approved });
+      return { ok: true, order: approved };
     } catch (error) {
       console.error('License was saved but payment request status could not be updated:', error);
-      res.status(500).json({
+      return {
         ok: false,
+        status: 500,
         error: 'The license was saved but the payment status update failed. Retry approval to finish.',
-      });
+      };
     }
+  };
+
+  const handleFibWebhook = (req: Request, res: Response) => {
+    if (fibWebhookSecret.length < 16) {
+      res.status(503).json({ ok: false, error: 'FIB webhook secret is not configured on the server.' });
+      return;
+    }
+
+    const rawBody =
+      (req as Request & { rawBody?: string }).rawBody ??
+      JSON.stringify(req.body ?? {});
+
+    const authorized = verifyFibWebhookAuth(
+      rawBody,
+      {
+        signature: typeof req.headers['x-fib-signature'] === 'string'
+          ? req.headers['x-fib-signature']
+          : undefined,
+        secretHeader: typeof req.headers['x-fib-webhook-secret'] === 'string'
+          ? req.headers['x-fib-webhook-secret']
+          : undefined,
+        authorization: req.headers.authorization,
+      },
+      fibWebhookSecret
+    );
+    if (!authorized) {
+      res.status(401).json({ ok: false, error: 'FIB webhook authentication failed.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const message = [body.message, body.text, body.body, body.msg, body.content]
+      .find((v): v is string => typeof v === 'string' && v.trim().length > 0) ?? '';
+    const sender = [body.sender, body.from, body.phone, body.address]
+      .find((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    const transactionId = typeof body.transactionId === 'string' ? body.transactionId : undefined;
+    const receivedAt = typeof body.receivedAt === 'string' ? body.receivedAt : undefined;
+
+    if (!message) {
+      res.status(400).json({ ok: false, error: 'Notification message text is required.' });
+      return;
+    }
+
+    const match = matchPendingFibOrder(
+      { message, sender, transactionId, receivedAt },
+      orders,
+      paymentConfig,
+      processedFibStore
+    );
+
+    if (!match.matched || !match.order) {
+      res.status(200).json({
+        ok: true,
+        matched: false,
+        reason: match.reason,
+      });
+      return;
+    }
+
+    const approved = approvePendingOrder(match.order);
+    if (!approved.ok) {
+      res.status(approved.status).json({ ok: false, error: approved.error });
+      return;
+    }
+
+    processedFibStore.markProcessed(match.txHash);
+    res.status(200).json({
+      ok: true,
+      matched: true,
+      orderId: approved.order.id,
+      referenceCode: approved.order.referenceCode,
+      licenseKey: approved.order.licenseKey,
+    });
+  };
+
+  router.post('/payment/fib/webhook', handleFibWebhook);
+  router.post('/payments/fib/webhook', handleFibWebhook);
+
+  router.post('/admin/orders/:id/approve', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    const order = orders.findById(req.params.id);
+    if (!order) {
+      res.status(404).json({ ok: false, error: 'Payment request not found.' });
+      return;
+    }
+    const result = approvePendingOrder(order);
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, error: result.error });
+      return;
+    }
+    res.status(200).json({ ok: true, order: result.order });
   });
 
   router.post('/admin/orders/:id/reject', (req: Request, res: Response) => {

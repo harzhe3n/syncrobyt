@@ -5,7 +5,7 @@ export interface SyncroBytLicense {
   osPlatform: OsPlatform;
   purchasedAt: string;
   priceDisplay: string;
-  computerId?: string;
+  computerId?: string | null;
 }
 
 export interface SyncroBytAccount {
@@ -39,7 +39,7 @@ export interface PaymentOrder {
   referenceCode: string;
   fullName: string;
   email: string;
-  computerId: string;
+  computerId?: string | null;
   senderPhone: string;
   priceDisplay: string;
   createdAt: string;
@@ -333,7 +333,7 @@ export async function fetchPaymentConfig(): Promise<PaymentOrderApiResult> {
 }
 
 export async function createPaymentOrderWithApi(
-  input: { computerId: string; senderPhone: string },
+  input: { senderPhone: string; computerId?: string | null },
   token?: string | null
 ): Promise<PaymentOrderApiResult> {
   try {
@@ -402,7 +402,7 @@ export async function fetchAdminOrders(adminSecret: string): Promise<AdminOrders
 }
 
 export async function createFreeAccountWithApi(
-  input: SignupInput & { computerId: string },
+  input: SignupInput & { computerId?: string | null },
   adminSecret: string
 ): Promise<AdminFreeAccountApiResult> {
   try {
