@@ -46,5 +46,5 @@ Set these server-only values in `.env` (never commit that file):
 For production, build the frontend and server, then run `npm start` behind Nginx
 so `/api/*` requests reach the Node server. Do not serve only the `dist` folder:
 the manual checkout, admin approval, and public installer redirect require the
-API. The installer is served from the latest GitHub release; it is not stored in
-this Git repository.
+API. The installer is served from the published v2.0.0 GitHub release; it is not
+stored in this Git repository.

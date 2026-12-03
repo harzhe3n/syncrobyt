@@ -120,7 +120,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     res.setHeader('Cache-Control', 'no-store');
     res.redirect(
       302,
-      'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe'
+      'https://github.com/harzhe3n/syncrobyt/releases/download/v2.0.0/SyncroBytSetup.exe'
     );
   });
   router.post('/auth/register', (req: Request, res: Response) => {

@@ -115,7 +115,7 @@ test('accounts only receive a license after an admin approves a pending payment 
     assert.equal(publicDownload.status, 302);
     assert.equal(
       publicDownload.headers.get('location'),
-      'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe'
+      'https://github.com/harzhe3n/syncrobyt/releases/download/v2.0.0/SyncroBytSetup.exe'
     );
 
     // 1. Register a new account
