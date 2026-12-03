@@ -17,6 +17,12 @@ import {
 } from './fibPayment.ts';
 import { ActivationCodeStore } from './activationCodes.ts';
 import { createLicenseKey, normalizeComputerId } from './licenseKeys.ts';
+import {
+  getTelegramBotConfig,
+  notifyAdminsOfOrder,
+  startTelegramBotPolling,
+  TelegramBotConfig,
+} from './telegramBot.ts';
 import { PaymentOrder, PaymentOrderStore } from './paymentOrders.ts';
 import {
   getManualPaymentConfig,
@@ -39,6 +45,8 @@ export interface ServerAppOptions {
   secret?: string;
   adminSecret?: string;
   fibWebhookSecret?: string;
+  telegramConfig?: TelegramBotConfig;
+  enableTelegramPolling?: boolean;
   paymentConfig?: PublicPaymentConfig;
   licenseKeyGenerator?: (computerId: string) => string;
   serveStatic?: boolean;
@@ -127,6 +135,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   const adminSecret = options.adminSecret ?? process.env.ADMIN_SECRET?.trim() ?? '';
   const fibWebhookSecret =
     options.fibWebhookSecret ?? process.env.FIB_WEBHOOK_SECRET?.trim() ?? '';
+  const telegramConfig = options.telegramConfig ?? getTelegramBotConfig();
   const paymentConfig = options.paymentConfig ?? getManualPaymentConfig();
 
   router.use(
@@ -141,8 +150,35 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     res.json({ ok: true, service: 'syncrobyt-auth', timestamp: new Date().toISOString() });
   });
 
-  router.get('/download/windows', (_req: Request, res: Response) => {
+  router.get('/download/windows', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    const token = extractToken(req);
+    const claims = token ? verifyAuthToken(token, secret) : null;
+    if (!claims) {
+      res.status(401).json({
+        ok: false,
+        error: 'Please sign in first to download SyncroByt.',
+      });
+      return;
+    }
+
+    const account = store.findById(claims.sub);
+    if (!account) {
+      res.status(401).json({
+        ok: false,
+        error: 'Account not found. Please sign in again.',
+      });
+      return;
+    }
+
+    if (!account.license) {
+      res.status(403).json({
+        ok: false,
+        error: 'Your subscription is pending admin activation. Complete payment and wait for approval to download.',
+      });
+      return;
+    }
+
     const installerUrl =
       process.env.WINDOWS_INSTALLER_URL?.trim() ||
       'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe';
@@ -288,6 +324,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       ok: true,
       payment: paymentConfig,
       fibWebhookConfigured: fibWebhookSecret.length >= 16,
+      telegramBotConfigured: telegramConfig.configured,
     });
   });
 
@@ -356,6 +393,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       senderPhone,
       priceDisplay: paymentConfig.priceDisplay,
     });
+    void notifyAdminsOfOrder(order, telegramConfig);
     res.status(201).json({ ok: true, order: publicOrder(order) });
   });
 
@@ -753,6 +791,24 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
       error: 'Instant license issuance is disabled. Payment must be approved by an admin.',
     });
   });
+
+  if (options.enableTelegramPolling && telegramConfig.configured) {
+    startTelegramBotPolling({
+      config: telegramConfig,
+      orders,
+      activationCodes,
+      approveOrder: approvePendingOrder,
+      activateEmailDirect: (email, note) => {
+        const targetAccount = store.findByEmail(email);
+        if (!targetAccount) return { ok: false, error: 'Account not found.' };
+        if (targetAccount.license) return { ok: false, error: 'Account already has an active license.' };
+        const generated = activationCodes.generate({ note, redeemedByEmail: targetAccount.email });
+        const attached = store.attachLicenseWithKey(targetAccount.id, null, generated.code, 'Telegram Activation');
+        if (!attached.ok) return { ok: false, error: attached.error ?? 'Could not activate account.' };
+        return { ok: true, code: generated.code };
+      },
+    });
+  }
 
   return router;
 }

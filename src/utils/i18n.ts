@@ -197,7 +197,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       downloadUnavailable: 'Windows installer temporarily unavailable',
       payOnline: 'Pay online',
       downloadBeforePayment:
-        'Sign in or create an account, then pay $3 via FIB to activate SyncroByt automatically — no Computer ID needed.',
+        'Sign up or sign in, send $3 via FIB, and wait for admin activation to unlock your Windows download.',
     },
     faqSection: {
       eyebrow: 'FAQ',
@@ -350,7 +350,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       downloadUnavailable: 'داگرتنی ویندۆز بە شێوەیەکی کاتی بەردەست نییە',
       payOnline: 'پارەدان بە ئۆنلاین',
       downloadBeforePayment:
-        'هەژمار دروستبکە یان بچۆ ژوورەوە، پاشان ٣ دۆلار بە FIB بنێرە بۆ چالاککردنی خۆکار — بێ پێویستی بە ناسنامەی کۆمپیوتەر.',
+        'هەژمار دروستبکە یان بچۆ ژوورەوە، ٣ دۆلار بە FIB بنێرە، پاشان چاوەڕێی کاراکردنی ئەدمین بکە بۆ کردنەوەی داگرتنی ویندۆز.',
     },
     faqSection: {
       eyebrow: 'پرسیارە باوەکان',
@@ -503,7 +503,7 @@ export const TRANSLATIONS: Record<LangCode, TranslationPack> = {
       downloadUnavailable: 'تنزيل Windows غير متاح مؤقتًا',
       payOnline: 'ادفع عبر الإنترنت',
       downloadBeforePayment:
-        'سجّل الدخول أو أنشئ حسابًا، ثم ادفع 3 دولارات عبر FIB لتفعيل SyncroByt تلقائيًا — بدون معرّف كمبيوتر.',
+        'أنشئ حسابًا أو سجّل الدخول، ادفع 3 دولارات عبر FIB، ثم انتظر تفعيل المسؤول لفتح تنزيل Windows.',
     },
     faqSection: {
       eyebrow: 'الأسئلة الشائعة',

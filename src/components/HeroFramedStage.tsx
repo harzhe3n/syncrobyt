@@ -174,29 +174,31 @@ export const HeroFramedStage: React.FC<HeroFramedStageProps> = ({
           transition={{ duration: 0.56, delay: 0.42, ease: EASE_OUT_EXPO }}
           className="mt-7 flex flex-wrap items-center justify-center gap-3.5"
         >
-          <motion.a
-            href={WINDOWS_INSTALLER_DOWNLOAD_URL}
-            whileHover={{ scale: 1.035, y: -1.5 }}
-            whileTap={{ scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-            className="px-7 py-3 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-[#7C3AED] dark:hover:bg-[#E9D5FF] text-sm font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_36px_rgba(139,92,246,0.32)]"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Download className="h-4 w-4" />
-              {t.licenseSection.getWin}
-            </span>
-          </motion.a>
-
-          <motion.button
-            type="button"
-            onClick={() => onOpenCheckout('windows')}
-            whileHover={{ scale: 1.03, y: -1.5 }}
-            whileTap={{ scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-            className="px-6 py-3 rounded-full border border-black/15 dark:border-white/20 bg-white/80 dark:bg-black/65 backdrop-blur-md hover:bg-white dark:hover:bg-black/80 hover:border-[#8B5CF6]/60 text-sm font-semibold text-zinc-900 dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {t.licenseSection.payOnline} — {LICENSE_PRICE_DISPLAY}
-          </motion.button>
+          {currentUser?.license ? (
+            <motion.a
+              href={WINDOWS_INSTALLER_DOWNLOAD_URL}
+              whileHover={{ scale: 1.035, y: -1.5 }}
+              whileTap={{ scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              className="px-7 py-3 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-[#7C3AED] dark:hover:bg-[#E9D5FF] text-sm font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_36px_rgba(139,92,246,0.32)]"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Download className="h-4 w-4" />
+                {t.licenseSection.getWin}
+              </span>
+            </motion.a>
+          ) : (
+            <motion.button
+              type="button"
+              onClick={() => onOpenCheckout('windows')}
+              whileHover={{ scale: 1.035, y: -1.5 }}
+              whileTap={{ scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              className="px-7 py-3 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-[#7C3AED] dark:hover:bg-[#E9D5FF] text-sm font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_36px_rgba(139,92,246,0.32)]"
+            >
+              {t.licenseSection.payOnline} — {LICENSE_PRICE_DISPLAY}
+            </motion.button>
+          )}
 
           <motion.button
             type="button"

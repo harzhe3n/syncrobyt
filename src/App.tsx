@@ -240,6 +240,7 @@ function SyncroBytShell() {
 
           <ModesAndPlatformsSection
             activeMode={activeMode}
+            currentUser={currentUser}
             onSelectModeAndPreview={handleSelectModeAndPreview}
             onOpenCheckout={handleOpenCheckout}
           />

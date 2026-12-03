@@ -116,12 +116,8 @@ test('accounts only receive a license after an admin approves a pending payment 
     const publicDownload = await fetch(`${baseUrl}/api/download/windows`, {
       redirect: 'manual',
     });
-    assert.equal(publicDownload.status, 302);
+    assert.equal(publicDownload.status, 401);
     assert.equal(publicDownload.headers.get('cache-control'), 'no-store');
-    assert.equal(
-      publicDownload.headers.get('location'),
-      'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe'
-    );
 
     // 1. Register a new account
     const regRes = await fetch(`${baseUrl}/api/auth/register`, {
@@ -260,6 +256,13 @@ test('accounts only receive a license after an admin approves a pending payment 
     assert.equal(pendingMe.order.status, 'pending');
     assert.equal(pendingMe.account.license, null);
 
+    // 9b. Unapproved user cannot download the installer yet (403).
+    const unpaidDownload = await fetch(`${baseUrl}/api/download/windows`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+      redirect: 'manual',
+    });
+    assert.equal(unpaidDownload.status, 403);
+
     // 10. Only the configured admin secret can approve and issue a key.
     const deniedAdmin = await fetch(`${baseUrl}/api/admin/orders`, {
       headers: { Authorization: 'Bearer wrong-admin-secret' },
@@ -295,6 +298,17 @@ test('accounts only receive a license after an admin approves a pending payment 
     assert.equal(paidMe.account.license.key, paidMe.order.licenseKey);
     assert.equal(paidMe.account.license.computerId, undefined);
     assert.ok(paidMe.hashSign.signature);
+
+    // 11b. Once approved by admin, the user can download the Windows installer (302).
+    const paidDownload = await fetch(`${baseUrl}/api/download/windows`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+      redirect: 'manual',
+    });
+    assert.equal(paidDownload.status, 302);
+    assert.equal(
+      paidDownload.headers.get('location'),
+      'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe'
+    );
 
     // 12. Repeated approval returns the original key, without issuing another one.
     const repeatedApproval = await fetch(
