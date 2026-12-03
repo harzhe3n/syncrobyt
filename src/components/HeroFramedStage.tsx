@@ -8,7 +8,6 @@ import {
   TrackData,
 } from '../utils/lyricsEngine';
 import { SyncroBytAccount } from '../utils/accountStore';
-import { WINDOWS_INSTALLER_DOWNLOAD_URL } from '../utils/downloads';
 import { useUi } from '../utils/i18n';
 import { HERO_SCENES, HeroLyricBackdrop, HeroSceneId } from './HeroLyricBackdrop';
 
@@ -174,18 +173,18 @@ export const HeroFramedStage: React.FC<HeroFramedStageProps> = ({
           transition={{ duration: 0.56, delay: 0.42, ease: EASE_OUT_EXPO }}
           className="mt-7 flex flex-wrap items-center justify-center gap-3.5"
         >
-          <motion.a
-            href={WINDOWS_INSTALLER_DOWNLOAD_URL}
-            whileHover={{ scale: 1.035, y: -1.5 }}
-            whileTap={{ scale: 0.96 }}
+          <motion.div
+            role="status"
+            aria-disabled="true"
+            title={t.licenseSection.downloadUnavailable}
             transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-            className="px-7 py-3 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-[#7C3AED] dark:hover:bg-[#E9D5FF] text-sm font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_36px_rgba(139,92,246,0.32)]"
+            className="px-7 py-3 rounded-full bg-zinc-950/60 dark:bg-white/60 text-white dark:text-black text-sm font-bold tracking-tight whitespace-nowrap shrink-0 cursor-not-allowed opacity-75"
           >
             <span className="inline-flex items-center gap-2">
               <Download className="h-4 w-4" />
-              {t.licenseSection.getWin}
+              {t.licenseSection.downloadUnavailable}
             </span>
-          </motion.a>
+          </motion.div>
 
           <motion.button
             type="button"

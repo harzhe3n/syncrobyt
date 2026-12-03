@@ -2,8 +2,8 @@
     "version":  "2.0.0",
     "published":  "2026-12-02T20:59:56Z",
     "channel":  "stable",
-    "notes":  "First SyncroByt release, with the built-in update portal.",
-    "url":  "https://github.com/harzhe3n/syncrobyt/releases/download/v2.0.0/SyncroBytSetup.exe",
+    "notes":  "Windows installer downloads are temporarily unavailable while an activation-required release is prepared.",
+    "url":  "https://syncrobyt.com/api/download/windows",
     "sha256":  "D9E40F2809E2A611207BB6E05BAF02779E265B20478B4955E163C6B50ECA254F",
     "size":  129061888
 }

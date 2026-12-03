@@ -21,10 +21,12 @@ View your app in AI Studio: https://ai.studio/apps/829114d5-798b-43ad-ba27-d0642
 
 ## Manual License Payments
 
-The Windows installer is publicly downloadable before payment. After installing,
-the buyer can copy the app's Computer ID, submit it with their FIB sender phone
-through website checkout, and pay online. An admin must verify the transfer at
-`/admin` before the account receives its PC-bound activation key.
+Windows installer downloads are temporarily disabled while an
+activation-required release is prepared. The installer must not allow the app
+to open until a valid PC-bound activation key is entered. After the fixed
+installer is available, buyers can submit the app's Computer ID and FIB sender
+phone through website checkout. An admin must verify the transfer at `/admin`
+before the account receives its activation key.
 
 The admin page also supports creating a customer account with a free, PC-bound
 activation key. Use this only for intentional free grants; it bypasses payment
@@ -45,6 +47,6 @@ Set these server-only values in `.env` (never commit that file):
 
 For production, build the frontend and server, then run `npm start` behind Nginx
 so `/api/*` requests reach the Node server. Do not serve only the `dist` folder:
-the manual checkout, admin approval, and public installer redirect require the
-API. The installer is served from the published v2.0.0 GitHub release; it is not
-stored in this Git repository.
+the manual checkout and admin approval require the API. Installer downloads
+currently return HTTP 503 until a verified activation-required installer is
+published.

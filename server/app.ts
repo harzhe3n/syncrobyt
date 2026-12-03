@@ -118,10 +118,10 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
 
   router.get('/download/windows', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.redirect(
-      302,
-      'https://github.com/harzhe3n/syncrobyt/releases/download/v2.0.0/SyncroBytSetup.exe'
-    );
+    res.status(503).json({
+      ok: false,
+      error: 'Windows installer downloads are temporarily unavailable while we prepare an activation-required release.',
+    });
   });
   router.post('/auth/register', (req: Request, res: Response) => {
     const { fullName, email, password } = req.body ?? {};

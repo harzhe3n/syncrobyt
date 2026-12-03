@@ -112,10 +112,11 @@ test('accounts only receive a license after an admin approves a pending payment 
     const publicDownload = await fetch(`${baseUrl}/api/download/windows`, {
       redirect: 'manual',
     });
-    assert.equal(publicDownload.status, 302);
+    assert.equal(publicDownload.status, 503);
+    assert.equal(publicDownload.headers.get('cache-control'), 'no-store');
     assert.equal(
-      publicDownload.headers.get('location'),
-      'https://github.com/harzhe3n/syncrobyt/releases/download/v2.0.0/SyncroBytSetup.exe'
+      (await publicDownload.json()).error,
+      'Windows installer downloads are temporarily unavailable while we prepare an activation-required release.'
     );
 
     // 1. Register a new account

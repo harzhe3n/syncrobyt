@@ -31,7 +31,6 @@ import {
   validateLoginInput,
   validateSignupInput,
 } from '../utils/accountStore';
-import { WINDOWS_INSTALLER_DOWNLOAD_URL } from '../utils/downloads';
 import { useUi } from '../utils/i18n';
 
 export type { PortalTab };
@@ -346,12 +345,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     window.setTimeout(() => setCopiedKey(false), 1800);
   };
 
-  const handleDownloadInstaller = (os: OsPlatform) => {
-    if (os === 'windows') {
-      window.location.assign(WINDOWS_INSTALLER_DOWNLOAD_URL);
-    }
-  };
-
   const tabLabels: Record<PortalTab, string> = {
     signup: t.modal.createAccount,
     login: t.modal.signIn,
@@ -574,11 +567,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <div className="pt-1">
                         <button
                           type="button"
-                          onClick={() => handleDownloadInstaller('windows')}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
+                          disabled
+                          title={t.licenseSection.downloadUnavailable}
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white/60 text-black py-2.5 px-3 text-xs font-semibold cursor-not-allowed opacity-75"
                         >
                           <Download className="h-3.5 w-3.5" />
-                          <span>Download for Windows</span>
+                          <span>{t.licenseSection.downloadUnavailable}</span>
                         </button>
                       </div>
                     </div>
@@ -600,11 +594,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleDownloadInstaller('windows')}
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/10 cursor-pointer"
+                        disabled
+                        title={t.licenseSection.downloadUnavailable}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-white/15 py-2.5 text-xs font-semibold text-white cursor-not-allowed opacity-75"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        <span>{t.licenseSection.getWin}</span>
+                        <span>{t.licenseSection.downloadUnavailable}</span>
                       </button>
                       <button
                         type="button"
@@ -988,11 +983,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <div>
                           <button
                             type="button"
-                            onClick={() => handleDownloadInstaller('windows')}
-                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-[#E9D5FF] text-black py-2.5 px-3 text-xs font-semibold transition-colors cursor-pointer"
+                            disabled
+                            title={t.licenseSection.downloadUnavailable}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-white/60 text-black py-2.5 px-3 text-xs font-semibold cursor-not-allowed opacity-75"
                           >
                             <Download className="h-3.5 w-3.5" />
-                            <span>Download for Windows</span>
+                            <span>{t.licenseSection.downloadUnavailable}</span>
                           </button>
                         </div>
                       </div>

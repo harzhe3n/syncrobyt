@@ -279,8 +279,14 @@ public static class Program
 #if ENFORCE_INTEGRITY
             if (!Core.SecurityGuard.VerifyAll(includeBinary: true)) { app.Shutdown(); return; }
 #endif
+            // Every edition requires activation before any app UI or service is started.
+            if (!Core.Licensing.IsActivated())
+            {
+                if (new SignInWindow().ShowDialog() != true) { app.Shutdown(); return; }
+                if (new UI.Glass.ActivateWindow().ShowDialog() != true) { app.Shutdown(); return; }
+                if (!Core.Licensing.IsActivated()) { app.Shutdown(); return; }
+            }
 #if TRIAL
-            // the trial build needs no licence key; instead it stops working once the trial window is over
             var trial = Core.TrialGate.Check();
             if (trial.Expired)
             {
@@ -293,13 +299,6 @@ public static class Program
             }
             string trayText = $"{AppTitle} — Trial · {trial.DaysLeft} day{(trial.DaysLeft == 1 ? "" : "s")} left";
 #else
-            // a computer that hasn't been activated needs a licence key before anything else starts
-            if (!Core.Licensing.IsActivated())
-            {
-                if (new SignInWindow().ShowDialog() != true) { app.Shutdown(); return; }
-                if (new UI.Glass.ActivateWindow().ShowDialog() != true) { app.Shutdown(); return; }
-                if (!Core.Licensing.IsActivated()) { app.Shutdown(); return; }
-            }
             string trayText = AppTitle;
 #endif
 
@@ -348,10 +347,8 @@ public static class Program
                 host.Quit();
             };
             trialTimer.Start();
-            Core.SecurityGuard.StartWatchdog(() => !Core.TrialGate.Check().Expired);
-#else
-            Core.SecurityGuard.StartWatchdog(() => Core.Licensing.IsActivated());
 #endif
+            Core.SecurityGuard.StartWatchdog(() => Core.Licensing.IsActivated());
 
             var hotkey = new Hotkey(() => { bool behind = !(settings.BehindApps && !settings.OnTopOfEverything); settings.BehindApps = behind; if (behind) settings.OnTopOfEverything = false; settings.Save(); });
             app.Exit += (_, _) => { hotkey.Dispose(); KeepAwake.Set(false); };
