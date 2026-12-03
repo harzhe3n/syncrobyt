@@ -35,6 +35,12 @@ sealed class SignInWindow : Window
 
     public static bool IsAccountLicensed { get; private set; }
 
+    public static void SignOut()
+    {
+        IsAccountLicensed = false;
+        TryDeleteSession();
+    }
+
     readonly Button _signInTab = new();
     readonly Button _signUpTab = new();
     readonly StackPanel _nameGroup = new();

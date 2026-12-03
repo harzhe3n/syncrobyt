@@ -256,10 +256,12 @@ public static class Program
             return;
         }
         bool fromStartup = args.Contains("--startup");
-        using var mutex = new Mutex(true, InstanceId + "_SingleInstance", out bool first);
-        using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceId + "_Show");
-        using var quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceId + "_Quit");
-        if (!first) { showSignal.Set(); return; }   // already running: just open its window
+        bool relaunchAfterExit = false;
+        {
+            using var mutex = new Mutex(true, InstanceId + "_SingleInstance", out bool first);
+            using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceId + "_Show");
+            using var quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceId + "_Quit");
+            if (!first) { showSignal.Set(); return; }   // already running: just open its window
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
@@ -316,6 +318,15 @@ public static class Program
             tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) host.ShowWindow(); };
             tray.MouseUp += (_, e) => { if (e.Button == Forms.MouseButtons.Right) host.ShowMenu(); };
             host.Quit = () => { tray.Visible = false; tray.Dispose(); engine.Shutdown(); app.Shutdown(); };
+            host.OnSignOut = () =>
+            {
+                SignInWindow.SignOut();
+                relaunchAfterExit = true;
+                tray.Visible = false;
+                tray.Dispose();
+                engine.Shutdown();
+                app.Shutdown();
+            };
 
 #if TRIAL
             // non-blocking online UTC cross-check + periodic local re-verification every 5 minutes
@@ -373,7 +384,12 @@ public static class Program
             // update portal: one quiet check a day, after the window is up; never blocks start-up
             _ = dispatcher.BeginInvoke(new Action(async () => await UI.UpdateWindow.AutoCheckAsync(settings)), DispatcherPriority.ApplicationIdle);
         };
-        app.Run();
+            app.Run();
+        }
+        if (relaunchAfterExit && Environment.ProcessPath is { Length: > 0 } exePath)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exePath) { UseShellExecute = true }); } catch { }
+        }
     }
 }
 
@@ -384,6 +400,7 @@ sealed class Host : IHost
     ControlCenter? _window;
     GlassMenu? _menu;
     public Action Quit = () => { };
+    public Action OnSignOut = () => { };
 
     public Host(Engine engine) { _engine = engine; }
 
@@ -442,6 +459,7 @@ sealed class Host : IHost
         }
         items.Add(new GlassItem { Separator = true });
         items.Add(new GlassItem { Text = "Check for updates", Glyph = '\uE895', Click = () => _ = UI.UpdateWindow.CheckNowAsync(s) });
+        items.Add(new GlassItem { Text = "Sign out", Glyph = '\uF3B1', Click = () => { _window?.Close(); OnSignOut(); } });
         items.Add(new GlassItem { Separator = true });
         items.Add(new GlassItem { Text = Strings.T("tray_quit", lang), Glyph = '', Danger = true, Click = Quit });
         var sub = !s.ShowLyrics ? "Lyrics hidden" : _engine.Player.Current is { } t ? $"{t.Title}" : "Waiting for music";
