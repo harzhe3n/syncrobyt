@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SyncroByt — Updates</title>
+<style>
+  :root { color-scheme: dark; --bg:#0a0a0f; --card:#15151e; --ink:#f4f4f8; --muted:#9a9aa8; --accent:#7c3aed; --accent2:#a78bfa; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:radial-gradient(900px 500px at 50% -10%, #1d1233 0%, var(--bg) 60%);
+         color:var(--ink); font:15px/1.6 "Segoe UI", system-ui, sans-serif; display:flex; justify-content:center; padding:56px 20px; }
+  main { width:100%; max-width:640px; }
+  .brand { display:flex; align-items:center; gap:12px; margin-bottom:28px; }
+  .dot { width:34px; height:34px; border-radius:50%; background:linear-gradient(140deg,var(--accent),#4c1d95);
+         box-shadow:0 0 26px rgba(124,58,237,.55); }
+  h1 { font-size:20px; font-weight:600; margin:0; letter-spacing:.2px; }
+  .sub { color:var(--muted); font-size:13px; margin:2px 0 0; }
+  .card { background:var(--card); border:1px solid #23232f; border-radius:16px; padding:24px; }
+  .row { display:flex; justify-content:space-between; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  .version { font-size:28px; font-weight:600; }
+  .version span { color:var(--accent2); }
+  .date { color:var(--muted); font-size:12.5px; }
+  .notes { margin:18px 0 0; color:#d6d6e2; font-size:13.5px; white-space:pre-wrap; }
+  .btn { display:inline-flex; align-items:center; gap:9px; margin-top:22px; background:var(--accent); color:#fff;
+         text-decoration:none; padding:12px 22px; border-radius:10px; font-weight:600; font-size:14px; }
+  .btn:hover { background:#8b4bff; }
+  .btn[aria-disabled="true"] { background:#2a2a38; color:var(--muted); pointer-events:none; }
+  .meta { margin-top:18px; color:var(--muted); font-size:12px; border-top:1px solid #23232f; padding-top:14px; }
+  code { background:#1d1d28; padding:1px 6px; border-radius:5px; font-size:12px; }
+  .err { color:#ff8a96; font-size:13px; margin-top:14px; }
+  footer { margin-top:22px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <div class="dot"></div>
+    <div>
+      <h1>SyncroByt</h1>
+      <p class="sub">Updates</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="version">v<span id="version">—</span></div>
+      <div class="date" id="date"></div>
+    </div>
+    <div class="notes" id="notes">Loading the latest release…</div>
+    <a class="btn" id="download" href="#" aria-disabled="true">Download</a>
+    <div class="meta" id="meta"></div>
+    <div class="err" id="err" hidden></div>
+  </div>
+
+  <footer>
+    This page reads <code>latest.json</code> from the same folder. The app checks the same file.
+  </footer>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  function bytes(n) {
+    if (!n) return '';
+    const mb = n / 1048576;
+    return mb >= 1 ? mb.toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+  }
+
+  fetch('latest.json', { cache: 'no-store' })
+    .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then((m) => {
+      $('version').textContent = String(m.version || '').replace(/^v/i, '');
+      $('notes').textContent = m.notes || 'Bug fixes and improvements.';
+      $('date').textContent = m.published ? new Date(m.published).toLocaleDateString() : '';
+
+      const dl = $('download');
+      if (m.url) {
+        dl.href = m.url;
+        dl.removeAttribute('aria-disabled');
+        dl.textContent = 'Download ' + (m.size ? '(' + bytes(m.size) + ')' : '');
+      }
+      const bits = [];
+      if (m.size) bits.push(bytes(m.size));
+      if (m.sha256) bits.push('sha256 ' + String(m.sha256).slice(0, 16) + '…');
+      if (m.minVersion) bits.push('minimum ' + m.minVersion);
+      $('meta').textContent = bits.join(' · ');
+    })
+    .catch((e) => {
+      $('notes').textContent = 'No release manifest found.';
+      $('err').hidden = false;
+      $('err').textContent = 'Could not load latest.json (' + e.message + '). Publish one with publish-update.ps1.';
+    });
+</script>
+</body>
+</html>

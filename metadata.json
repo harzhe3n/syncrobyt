@@ -1,0 +1,6 @@
+{
+  "name": "SyncroByt — Live Lyric Wallpaper Engine",
+  "description": "Futuristic desktop software that extracts real-time synced lyrics from Spotify and Apple Music and floats them cleanly over your screen.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
