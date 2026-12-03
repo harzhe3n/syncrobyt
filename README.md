@@ -29,6 +29,11 @@ The admin page also supports creating a customer account with a free, PC-bound
 activation key. Use this only for intentional free grants; it bypasses payment
 verification.
 
+The website can prefill checkout when the desktop app opens a URL containing
+the Computer ID in its fragment, such as `https://syncrobyt.com/#computerId=SB-ABCD-EFGH-JKLM-NPQR`.
+The website removes the fragment after reading it. A browser cannot discover a
+Windows hardware ID by itself; the desktop app must supply the ID.
+
 Set these server-only values in `.env` (never commit that file):
 
 - `AUTH_SECRET`: a random secret of at least 32 bytes.

@@ -38,6 +38,7 @@ export type { PortalTab };
 interface AccountModalProps {
   isOpen: boolean;
   initialTab: PortalTab;
+  initialComputerId?: string | null;
   defaultOs: OsPlatform;
   currentUser: SyncroBytAccount | null;
   authHashSign?: AuthHashSign | null;
@@ -61,6 +62,7 @@ interface AccountModalProps {
 export const AccountModal: React.FC<AccountModalProps> = ({
   isOpen,
   initialTab,
+  initialComputerId,
   defaultOs,
   currentUser,
   authHashSign,
@@ -89,7 +91,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Checkout fields
   const [checkoutName, setCheckoutName] = useState('');
   const [checkoutEmail, setCheckoutEmail] = useState('');
-  const [computerId, setComputerId] = useState('');
+  const [computerId, setComputerId] = useState(initialComputerId ?? '');
   const [senderPhone, setSenderPhone] = useState('');
   const [osPlatform, setOsPlatform] = useState<OsPlatform>(defaultOs);
   const [checkoutErrors, setCheckoutErrors] = useState<Record<string, string>>({});
@@ -123,7 +125,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setPassword('');
       setIssuedLicense(null);
       setPaymentOrder(null);
-      setComputerId('');
+      setComputerId(initialComputerId ?? '');
       setSenderPhone('');
       setPaymentConfig(null);
       setPaymentConfigError(null);
@@ -134,17 +136,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, initialComputerId]);
 
   // Keep checkout prefilled if a user logs in / signs up inside the open modal
   useEffect(() => {
     if (currentUser) {
       setCheckoutName(currentUser.fullName);
       setCheckoutEmail(currentUser.email);
+      if (pendingCheckoutAfterAuth) {
+        setActiveTab('checkout');
+        setPendingCheckoutAfterAuth(false);
+      }
     } else if (activeTab === 'checkout' || activeTab === 'account') {
       setActiveTab('login');
     }
-  }, [currentUser?.email, currentUser?.fullName, currentUser, activeTab]);
+  }, [currentUser?.email, currentUser?.fullName, currentUser, activeTab, pendingCheckoutAfterAuth]);
 
   useEffect(() => {
     if (!isOpen || !currentUser || activeTab !== 'checkout') return;
@@ -854,7 +860,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </p>
                         )}
                         <p className="mt-1 text-[11px] text-white/45">
-                          Copy it from SyncroByt’s activation screen. The key is bound to this PC.
+                          {initialComputerId
+                            ? 'Auto-filled from SyncroByt on this PC. The key will be bound to this device.'
+                            : 'Copy it from SyncroByt’s activation screen. The key is bound to this PC.'}
                         </p>
                       </div>
 
