@@ -28,8 +28,6 @@ import {
   getManualPaymentConfig,
   normalizeIraqPhone,
   PublicPaymentConfig,
-  ServerPaymentConfig,
-  toPublicPaymentConfig,
 } from './paymentConfig.ts';
 import {
   generateServerLicenseKey,
@@ -49,7 +47,7 @@ export interface ServerAppOptions {
   fibWebhookSecret?: string;
   telegramConfig?: TelegramBotConfig;
   enableTelegramPolling?: boolean;
-  paymentConfig?: PublicPaymentConfig | ServerPaymentConfig;
+  paymentConfig?: PublicPaymentConfig;
   licenseKeyGenerator?: (computerId: string) => string;
   serveStatic?: boolean;
   distDir?: string;
@@ -324,7 +322,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   router.get('/payment/config', (_req: Request, res: Response) => {
     res.status(200).json({
       ok: true,
-      payment: toPublicPaymentConfig(paymentConfig),
+      payment: paymentConfig,
       fibWebhookConfigured: fibWebhookSecret.length >= 16,
       telegramBotConfigured: telegramConfig.configured,
     });

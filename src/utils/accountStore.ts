@@ -51,7 +51,7 @@ export interface PaymentOrder {
 
 export interface PublicPaymentConfig {
   provider: string;
-  qrCodeUrl: string;
+  receiverPhone: string;
   amountUsd: number;
   amountIqd: number;
   priceDisplay: string;

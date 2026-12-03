@@ -844,15 +844,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         <div>
                           <p className="text-sm font-semibold text-white">Payment request created</p>
                           <p className="mt-1 text-xs text-white/65">
-                            Scan the FIB QR code below and send the exact amount from your registered phone number.
+                            Send the exact amount below from your registered phone number. Include the reference in the transfer note if FIB allows it.
                           </p>
-                        </div>
-                        <div className="mx-auto w-fit rounded-2xl bg-white p-2.5 shadow-md">
-                          <img
-                            src={paymentConfig?.qrCodeUrl ?? '/fib-qr.png'}
-                            alt="FIB Payment QR Code"
-                            className="h-36 w-36 object-contain"
-                          />
                         </div>
                         <div className="grid gap-2 text-sm">
                           <div className="flex justify-between gap-3">
@@ -862,6 +855,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           <div className="flex justify-between gap-3">
                             <span className="text-white/55">Amount</span>
                             <span className="font-semibold text-white">{paymentOrder.priceDisplay}</span>
+                          </div>
+                          <div className="flex justify-between gap-3 items-center">
+                            <span className="text-white/55">Receiver</span>
+                            <button
+                              type="button"
+                              onClick={() => paymentConfig?.receiverPhone && handleCopyKey(paymentConfig.receiverPhone)}
+                              className="inline-flex items-center gap-1.5 font-mono text-white hover:text-[#E9D5FF] cursor-pointer"
+                              title="Copy receiver phone"
+                            >
+                              <span>{paymentConfig?.receiverPhone ?? 'Loading…'}</span>
+                              {paymentConfig?.receiverPhone && <Copy className="h-3 w-3 text-[#C084FC]" />}
+                            </button>
                           </div>
                           <div className="flex justify-between gap-3 items-center">
                             <span className="text-white/55">Payment reference</span>
@@ -930,19 +935,26 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </div>
 
                       {paymentConfig?.configured && (
-                        <div className="rounded-2xl border border-white/10 bg-black/50 px-3.5 py-3.5 text-center space-y-2.5">
-                          <p className="text-xs font-semibold text-white">
-                            Scan QR to pay {paymentConfig.priceDisplay} with {paymentConfig.provider}
+                        <div className="rounded-xl border border-white/10 bg-black/50 px-3.5 py-3 text-xs space-y-1.5">
+                          <p className="font-semibold text-white">
+                            Pay {paymentConfig.priceDisplay} with {paymentConfig.provider}
                           </p>
-                          <div className="mx-auto w-fit rounded-2xl bg-white p-2.5 shadow-md">
-                            <img
-                              src={paymentConfig.qrCodeUrl}
-                              alt="FIB Payment QR Code"
-                              className="h-36 w-36 object-contain"
-                            />
+                          <div className="flex items-center justify-between gap-2 text-white/60">
+                            <span>
+                              Transfer to{' '}
+                              <span className="font-mono text-[#E9D5FF]">{paymentConfig.receiverPhone}</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyKey(paymentConfig.receiverPhone)}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#C084FC] hover:text-white cursor-pointer shrink-0"
+                            >
+                              {copiedKey ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              <span>{copiedKey ? 'Copied' : 'Copy'}</span>
+                            </button>
                           </div>
-                          <p className="text-[11px] text-white/50">
-                            Create your request below to submit for admin activation.
+                          <p className="text-white/45">
+                            Create a request below first to receive your payment reference.
                           </p>
                         </div>
                       )}
@@ -991,7 +1003,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       )}
                       {paymentConfig?.configured && (
                         <p className="text-xs text-white/55">
-                          After sending {paymentConfig.priceDisplay} via the FIB QR code, submit this request so an admin can activate your account.
+                          After sending {paymentConfig.priceDisplay} to the FIB number above, submit this request so an admin can activate your account.
                         </p>
                       )}
 

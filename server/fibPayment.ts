@@ -281,9 +281,7 @@ export class ProcessedFibTxStore {
 export function matchPendingFibOrder(
   input: FibWebhookInput,
   orders: PaymentOrderStore,
-  paymentConfig: Pick<PublicPaymentConfig, 'amountUsd' | 'amountIqd'> & {
-    receiverPhone?: string;
-  },
+  paymentConfig: Pick<PublicPaymentConfig, 'amountUsd' | 'amountIqd' | 'receiverPhone'>,
   processedStore: ProcessedFibTxStore
 ): {
   matched: boolean;

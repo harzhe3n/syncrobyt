@@ -28,7 +28,6 @@ async function withServer(
     fibWebhookSecret: TEST_WEBHOOK_SECRET,
     paymentConfig: {
       provider: 'FIB',
-      qrCodeUrl: '/fib-qr.png',
       receiverPhone: '+964 751 532 3868',
       amountUsd: 3,
       amountIqd: 3900,

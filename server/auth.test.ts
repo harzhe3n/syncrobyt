@@ -33,7 +33,6 @@ async function withServer(
     adminSecret: TEST_ADMIN_SECRET,
     paymentConfig: {
       provider: 'FIB',
-      qrCodeUrl: '/fib-qr.png',
       receiverPhone: '+964 751 532 3868',
       amountUsd: 3,
       amountIqd: 3900,
@@ -149,10 +148,9 @@ test('accounts only receive a license after an admin approves a pending payment 
     assert.equal(configRes.status, 200);
     const configJson = (await configRes.json()) as {
       ok: boolean;
-      payment: { qrCodeUrl: string; receiverPhone?: string };
+      payment: { receiverPhone?: string };
     };
-    assert.equal(configJson.payment.qrCodeUrl, '/fib-qr.png');
-    assert.equal(configJson.payment.receiverPhone, undefined);
+    assert.equal(configJson.payment.receiverPhone, '+964 751 532 3868');
 
     const setCookie = regRes.headers.get('set-cookie');
     assert.ok(setCookie && setCookie.includes('sb_session='));
