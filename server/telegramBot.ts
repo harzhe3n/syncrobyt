@@ -122,7 +122,7 @@ export async function notifyAdminsOfOrder(
   await Promise.all(
     config.adminChatIds.map(async (chatId) => {
       try {
-        await callTelegramApi(
+        const res = await callTelegramApi(
           config.botToken,
           'sendMessage',
           {
@@ -132,6 +132,12 @@ export async function notifyAdminsOfOrder(
           },
           fetchImpl
         );
+        if (!res.ok) {
+          console.error(
+            `Telegram sendMessage to ${chatId} rejected:`,
+            res.description ?? 'Unknown Telegram error'
+          );
+        }
       } catch (err) {
         console.error(`Failed to send Telegram notification to ${chatId}:`, err);
       }
@@ -266,11 +272,14 @@ export async function handleTelegramUpdate(
   if (update.message?.text) {
     const chatId = update.message.chat.id;
     if (!isAuthorizedChat(chatId, config.adminChatIds)) {
+      console.warn(`Ignored Telegram command from unauthorized chat ID: ${chatId}`);
       return;
     }
 
     const text = update.message.text.trim();
-    if (text === '/start' || text === '/help') {
+    const firstToken = text.split(/\s+/)[0] ?? '';
+    const command = firstToken.split('@')[0].toLowerCase();
+    if (command === '/start' || command === '/help') {
       await callTelegramApi(
         config.botToken,
         'sendMessage',
@@ -289,7 +298,7 @@ export async function handleTelegramUpdate(
       return;
     }
 
-    if (text === '/pending') {
+    if (command === '/pending') {
       const pending = orders.list().filter((o) => o.status === 'pending');
       if (pending.length === 0) {
         await callTelegramApi(
@@ -316,8 +325,8 @@ export async function handleTelegramUpdate(
       return;
     }
 
-    if (text === '/code' || text.startsWith('/code ')) {
-      const targetEmail = text.slice(5).trim();
+    if (command === '/code') {
+      const targetEmail = text.slice(firstToken.length).trim();
       if (targetEmail && activateEmailDirect) {
         const res = activateEmailDirect(targetEmail, 'Telegram admin bot');
         await callTelegramApi(
@@ -377,6 +386,9 @@ export function startTelegramBotPolling(deps: TelegramBotDeps): () => void {
             }
             await handleTelegramUpdate(raw, deps);
           }
+        } else if (!res.ok && !stopped) {
+          console.error('Telegram getUpdates rejected:', res.description ?? 'Unknown error');
+          await new Promise((r) => setTimeout(r, 3000));
         }
       } catch (err) {
         if (!stopped) {
