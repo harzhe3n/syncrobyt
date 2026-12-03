@@ -18,6 +18,7 @@ sealed class SignInWindow : Window
     const string BaseUrl = "https://syncrobyt.com";
     const string LoginUrl = BaseUrl + "/api/auth/login";
     const string RegisterUrl = BaseUrl + "/api/auth/register";
+    const string RedeemUrl = BaseUrl + "/api/license/redeem";
     const string MeUrl = BaseUrl + "/api/auth/me";
     const string CheckoutTabUrl = BaseUrl + "/#checkout";
     const string SignUpTabUrl = BaseUrl + "/#signup";
@@ -40,6 +41,7 @@ sealed class SignInWindow : Window
     readonly TextBox _fullName = new();
     readonly TextBox _email = new();
     readonly PasswordBox _password = new();
+    readonly TextBox _activationCode = new();
     readonly TextBlock _status = new();
     readonly Button _submit = new();
 
@@ -74,9 +76,8 @@ sealed class SignInWindow : Window
                 if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
                     TryDeleteSession();
-                    IsAccountLicensed = false;
-                    return false;
                 }
+                IsAccountLicensed = false;
                 return false;
             }
 
@@ -86,7 +87,6 @@ sealed class SignInWindow : Window
         }
         catch (HttpRequestException)
         {
-            // Allow already-verified users to launch offline using their cached licensed session.
             return HasCachedLicensedSession();
         }
         catch (TaskCanceledException)
@@ -118,8 +118,8 @@ sealed class SignInWindow : Window
     public SignInWindow(bool openWebsiteTabOnShow = true)
     {
         Title = "SyncroByt — Account Sign In";
-        Width = 440;
-        Height = 490;
+        Width = 450;
+        Height = 560;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = new SolidColorBrush(Color.FromRgb(17, 17, 24));
@@ -136,7 +136,7 @@ sealed class SignInWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "Sign in or create an account to activate automatically — no Computer ID needed.",
+            Text = "Sign in or create an account inside the app, then pay $3 via FIB or enter an activation code.",
             FontSize = 13,
             Foreground = new SolidColorBrush(Color.FromRgb(190, 190, 205)),
             TextWrapping = TextWrapping.Wrap,
@@ -186,6 +186,16 @@ sealed class SignInWindow : Window
         _password.Margin = new Thickness(0, 0, 0, 12);
         panel.Children.Add(_password);
 
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Activation code (optional — if you received a code)",
+            Margin = new Thickness(0, 0, 0, 6),
+        });
+        _activationCode.Height = 36;
+        _activationCode.Padding = new Thickness(9, 7, 9, 7);
+        _activationCode.Margin = new Thickness(0, 0, 0, 12);
+        panel.Children.Add(_activationCode);
+
         var payLink = new Button
         {
             Content = "Open website to pay $3 via FIB",
@@ -221,7 +231,7 @@ sealed class SignInWindow : Window
             Padding = new Thickness(12, 4, 12, 4),
         };
         _submit.IsDefault = true;
-        _submit.MinWidth = 120;
+        _submit.MinWidth = 130;
         _submit.Height = 36;
         _submit.Padding = new Thickness(14, 4, 14, 4);
         _submit.Background = new SolidColorBrush(Color.FromRgb(124, 58, 237));
@@ -280,6 +290,7 @@ sealed class SignInWindow : Window
         var fullName = _fullName.Text.Trim();
         var email = _email.Text.Trim();
         var password = _password.Password;
+        var activationCode = _activationCode.Text.Trim().ToUpperInvariant();
 
         if (_isSignUpMode && fullName.Length < 2)
         {
@@ -321,12 +332,7 @@ sealed class SignInWindow : Window
 
             if (!response.IsSuccessStatusCode || !succeeded)
             {
-                _status.Text =
-                    root.ValueKind == JsonValueKind.Object &&
-                    root.TryGetProperty("error", out var error) &&
-                    error.ValueKind == JsonValueKind.String
-                        ? error.GetString() ?? "Authentication failed. Check your details and try again."
-                        : "Authentication failed. Check your details and try again.";
+                _status.Text = ReadError(root, "Authentication failed. Check your details and try again.");
                 return;
             }
 
@@ -338,12 +344,27 @@ sealed class SignInWindow : Window
 
             if (!TryReadActiveLicenseKey(root, out var licenseKey))
             {
-                SetMode(signUp: false);
-                _email.Text = email;
-                _status.Foreground = new SolidColorBrush(Color.FromRgb(216, 180, 254));
-                _status.Text = "Account ready. Complete the $3 FIB payment in the browser tab, then click Sign in.";
-                OpenWebsite(CheckoutTabUrl);
-                return;
+                if (activationCode.Length > 0 && token.Length > 0)
+                {
+                    var redeemed = await RedeemCodeAsync(token, activationCode);
+                    if (!redeemed.ok)
+                    {
+                        SetMode(signUp: false);
+                        _email.Text = email;
+                        _status.Text = redeemed.error;
+                        return;
+                    }
+                    licenseKey = redeemed.licenseKey;
+                }
+                else
+                {
+                    SetMode(signUp: false);
+                    _email.Text = email;
+                    _status.Foreground = new SolidColorBrush(Color.FromRgb(216, 180, 254));
+                    _status.Text = "Account ready. Pay $3 via FIB in the browser tab or enter an activation code, then click Sign in.";
+                    OpenWebsite(CheckoutTabUrl);
+                    return;
+                }
             }
 
             SaveSession(email, token, licenseKey);
@@ -367,6 +388,39 @@ sealed class SignInWindow : Window
         {
             _submit.IsEnabled = true;
         }
+    }
+
+    static async Task<(bool ok, string licenseKey, string error)> RedeemCodeAsync(string token, string code)
+    {
+        var payload = JsonSerializer.Serialize(new { code });
+        using var req = new HttpRequestMessage(HttpMethod.Post, RedeemUrl)
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        using var res = await Client.SendAsync(req);
+        var body = await res.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+
+        var ok = root.ValueKind == JsonValueKind.Object &&
+                 root.TryGetProperty("ok", out var okProp) &&
+                 okProp.ValueKind == JsonValueKind.True;
+        if (!res.IsSuccessStatusCode || !ok || !TryReadActiveLicenseKey(root, out var key))
+        {
+            return (false, "", ReadError(root, "Could not redeem that activation code."));
+        }
+        return (true, key, "");
+    }
+
+    static string ReadError(JsonElement root, string fallback)
+    {
+        return root.ValueKind == JsonValueKind.Object &&
+               root.TryGetProperty("error", out var error) &&
+               error.ValueKind == JsonValueKind.String
+            ? error.GetString() ?? fallback
+            : fallback;
     }
 
     static bool TryReadActiveLicenseKey(JsonElement root, out string licenseKey)
