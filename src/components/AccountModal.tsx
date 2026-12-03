@@ -19,6 +19,7 @@ import {
   validateCheckoutForm,
 } from '../utils/lyricsEngine';
 import {
+  AuthHashSign,
   PortalTab,
   SyncroBytAccount,
   SyncroBytLicense,
@@ -36,21 +37,22 @@ interface AccountModalProps {
   initialTab: PortalTab;
   defaultOs: OsPlatform;
   currentUser: SyncroBytAccount | null;
+  authHashSign?: AuthHashSign | null;
   onClose: () => void;
   onSignup: (input: {
     fullName: string;
     email: string;
     password: string;
-  }) => { ok: boolean; error?: string };
+  }) => Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> | { ok: boolean; error?: string; errors?: Record<string, string> };
   onLogin: (input: {
     email: string;
     password: string;
-  }) => { ok: boolean; error?: string };
+  }) => Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> | { ok: boolean; error?: string; errors?: Record<string, string> };
   onSignOut: () => void;
   onLicensePurchased: (
     email: string,
     osPlatform: OsPlatform
-  ) => SyncroBytLicense;
+  ) => Promise<SyncroBytLicense> | SyncroBytLicense;
 }
 
 export const AccountModal: React.FC<AccountModalProps> = ({
@@ -58,6 +60,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   initialTab,
   defaultOs,
   currentUser,
+  authHashSign,
   onClose,
   onSignup,
   onLogin,
@@ -77,12 +80,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [password, setPassword] = useState('');
   const [authErrors, setAuthErrors] = useState<Record<string, string>>({});
   const [authFormError, setAuthFormError] = useState<string | null>(null);
+  const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
 
   // Checkout fields
   const [checkoutName, setCheckoutName] = useState('');
   const [checkoutEmail, setCheckoutEmail] = useState('');
   const [osPlatform, setOsPlatform] = useState<OsPlatform>(defaultOs);
   const [checkoutErrors, setCheckoutErrors] = useState<Record<string, string>>({});
+  const [checkoutFormError, setCheckoutFormError] = useState<string | null>(null);
+  const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
   const [issuedLicense, setIssuedLicense] = useState<SyncroBytLicense | null>(null);
 
   // Copy & download feedback
@@ -101,6 +107,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setAuthErrors({});
       setAuthFormError(null);
       setCheckoutErrors({});
+      setCheckoutFormError(null);
+      setIsSubmittingAuth(false);
+      setIsSubmittingCheckout(false);
       setPassword('');
       setIssuedLicense(null);
       setDownloadedOs(null);
@@ -134,8 +143,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
   };
 
-  const handleAuthSubmit = (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingAuth) return;
     setAuthFormError(null);
 
     if (activeTab === 'signup') {
@@ -145,15 +155,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         return;
       }
       setAuthErrors({});
-      const result = onSignup({ fullName, email, password });
-      if (!result.ok) {
-        setAuthFormError(result.error ?? 'Could not create account.');
-      } else {
-        setPassword('');
-        setCheckoutName(fullName.trim());
-        setCheckoutEmail(email.trim());
-        setActiveTab(pendingCheckoutAfterAuth ? 'checkout' : 'account');
-        setPendingCheckoutAfterAuth(false);
+      setIsSubmittingAuth(true);
+      try {
+        const result = await onSignup({ fullName, email, password });
+        if (!result.ok) {
+          if (result.errors) setAuthErrors(result.errors);
+          setAuthFormError(result.error ?? 'Could not create account.');
+        } else {
+          setPassword('');
+          setCheckoutName(fullName.trim());
+          setCheckoutEmail(email.trim());
+          setActiveTab(pendingCheckoutAfterAuth ? 'checkout' : 'account');
+          setPendingCheckoutAfterAuth(false);
+        }
+      } finally {
+        setIsSubmittingAuth(false);
       }
     } else {
       const validation = validateLoginInput({ email, password });
@@ -162,19 +178,27 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         return;
       }
       setAuthErrors({});
-      const result = onLogin({ email, password });
-      if (!result.ok) {
-        setAuthFormError(result.error ?? 'Could not sign in.');
-      } else {
-        setPassword('');
-        setActiveTab(pendingCheckoutAfterAuth ? 'checkout' : 'account');
-        setPendingCheckoutAfterAuth(false);
+      setIsSubmittingAuth(true);
+      try {
+        const result = await onLogin({ email, password });
+        if (!result.ok) {
+          if (result.errors) setAuthErrors(result.errors);
+          setAuthFormError(result.error ?? 'Could not sign in.');
+        } else {
+          setPassword('');
+          setActiveTab(pendingCheckoutAfterAuth ? 'checkout' : 'account');
+          setPendingCheckoutAfterAuth(false);
+        }
+      } finally {
+        setIsSubmittingAuth(false);
       }
     }
   };
 
-  const handleCheckoutSubmit = (e: React.FormEvent) => {
+  const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingCheckout) return;
+    setCheckoutFormError(null);
     const validation = validateCheckoutForm({
       fullName: checkoutName,
       email: checkoutEmail,
@@ -185,8 +209,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       return;
     }
     setCheckoutErrors({});
-    const license = onLicensePurchased(checkoutEmail, osPlatform);
-    setIssuedLicense(license);
+    setIsSubmittingCheckout(true);
+    try {
+      const license = await onLicensePurchased(checkoutEmail, osPlatform);
+      setIssuedLicense(license);
+    } catch (err) {
+      setCheckoutFormError(
+        err instanceof Error ? err.message : 'Could not complete license checkout.'
+      );
+    } finally {
+      setIsSubmittingCheckout(false);
+    }
   };
 
   const handleCopyKey = (keyToCopy: string) => {
@@ -367,6 +400,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <span>Sign Out</span>
                     </button>
                   </div>
+
+                  {authHashSign && (
+                    <div
+                      data-testid="account-hash-signature"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2 text-[11px]"
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-medium text-emerald-300">
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                        <span>{authHashSign.algorithm} Verified</span>
+                      </span>
+                      <span
+                        title={authHashSign.signature}
+                        className="font-mono text-white/55 truncate max-w-[180px]"
+                      >
+                        sig:{authHashSign.signature.slice(0, 14)}…
+                      </span>
+                    </div>
+                  )}
 
                   {/* Active License or Upgrade Card */}
                   {currentUser.license ? (
@@ -570,18 +621,19 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                   <motion.button
                     type="submit"
-                    whileHover={{ scale: 1.018 }}
-                    whileTap={{ scale: 0.97 }}
+                    disabled={isSubmittingAuth}
+                    whileHover={isSubmittingAuth ? undefined : { scale: 1.018 }}
+                    whileTap={isSubmittingAuth ? undefined : { scale: 0.97 }}
                     transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                    className="w-full mt-1 inline-flex items-center justify-center gap-2 py-3 rounded-full bg-[#8B5CF6] hover:bg-[#7C3AED] text-white text-sm font-semibold transition-colors cursor-pointer shadow-[0_0_28px_rgba(139,92,246,0.4)]"
+                    className="w-full mt-1 inline-flex items-center justify-center gap-2 py-3 rounded-full bg-[#8B5CF6] hover:bg-[#7C3AED] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer shadow-[0_0_28px_rgba(139,92,246,0.4)]"
                   >
                     {activeTab === 'signup' ? (
                       <>
                         <UserPlus className="h-4 w-4" />
-                        <span>{t.modal.createAccount}</span>
+                        <span>{isSubmittingAuth ? 'Creating Account…' : t.modal.createAccount}</span>
                       </>
                     ) : (
-                      <span>{t.modal.signIn}</span>
+                      <span>{isSubmittingAuth ? 'Signing In…' : t.modal.signIn}</span>
                     )}
                   </motion.button>
                 </form>
@@ -693,15 +745,29 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         )}
                       </div>
 
+                      {checkoutFormError && (
+                        <p
+                          role="alert"
+                          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-400"
+                        >
+                          {checkoutFormError}
+                        </p>
+                      )}
+
                       <motion.button
                         type="submit"
-                        whileHover={{ scale: 1.018 }}
-                        whileTap={{ scale: 0.97 }}
+                        disabled={isSubmittingCheckout}
+                        whileHover={isSubmittingCheckout ? undefined : { scale: 1.018 }}
+                        whileTap={isSubmittingCheckout ? undefined : { scale: 0.97 }}
                         transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                        className="w-full mt-1 inline-flex items-center justify-center gap-2 py-3 rounded-full bg-white hover:bg-[#E9D5FF] text-black text-sm font-bold transition-colors cursor-pointer shadow-[0_0_32px_rgba(168,85,247,0.34)]"
+                        className="w-full mt-1 inline-flex items-center justify-center gap-2 py-3 rounded-full bg-white hover:bg-[#E9D5FF] disabled:opacity-60 disabled:cursor-not-allowed text-black text-sm font-bold transition-colors cursor-pointer shadow-[0_0_32px_rgba(168,85,247,0.34)]"
                       >
                         <CreditCard className="h-4 w-4" />
-                        <span>Unlock &amp; Download — {LICENSE_PRICE_DISPLAY}</span>
+                        <span>
+                          {isSubmittingCheckout
+                            ? 'Issuing License…'
+                            : `Unlock & Download — ${LICENSE_PRICE_DISPLAY}`}
+                        </span>
                       </motion.button>
                     </form>
                   ) : (

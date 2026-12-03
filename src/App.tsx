@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { Navbar } from './components/Navbar';
 import { HeroFramedStage } from './components/HeroFramedStage';
@@ -20,16 +20,21 @@ import {
   WallpaperModeId,
 } from './utils/lyricsEngine';
 import {
+  AuthHashSign,
   SyncroBytAccount,
   SyncroBytLicense,
-  attachLicenseInList,
-  authenticateAccountInList,
-  loadSessionEmail,
-  loadStoredAccounts,
+  fetchCurrentSession,
+  generateLicenseKey,
+  loadAuthHashSign,
+  loadAuthToken,
+  loginWithApi,
+  logoutWithApi,
   normalizeEmail,
-  registerAccountInList,
+  purchaseLicenseWithApi,
+  registerWithApi,
+  saveAuthHashSign,
+  saveAuthToken,
   saveSessionEmail,
-  saveStoredAccounts,
 } from './utils/accountStore';
 
 function SyncroBytShell() {
@@ -40,16 +45,43 @@ function SyncroBytShell() {
   const [portalTab, setPortalTab] = useState<PortalTab>('signup');
   const [checkoutOs, setCheckoutOs] = useState<OsPlatform>('windows');
 
-  const [accounts, setAccounts] = useState<SyncroBytAccount[]>(() => loadStoredAccounts());
-  const [sessionEmail, setSessionEmail] = useState<string | null>(() => loadSessionEmail());
+  const [currentUser, setCurrentUser] = useState<SyncroBytAccount | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(() => loadAuthToken());
+  const [authHashSign, setAuthHashSign] = useState<AuthHashSign | null>(() => loadAuthHashSign());
   const [pendingGuestLicense, setPendingGuestLicense] = useState<{
     email: string;
     license: SyncroBytLicense;
   } | null>(null);
 
-  const currentUser = sessionEmail
-    ? accounts.find((acc) => normalizeEmail(acc.email) === normalizeEmail(sessionEmail)) ?? null
-    : null;
+  useEffect(() => {
+    let active = true;
+    const storedToken = loadAuthToken();
+    fetchCurrentSession(storedToken).then((res) => {
+      if (!active) return;
+      if (res.ok && res.account) {
+        setCurrentUser(res.account);
+        if (res.token) {
+          setAuthToken(res.token);
+          saveAuthToken(res.token);
+        }
+        if (res.hashSign) {
+          setAuthHashSign(res.hashSign);
+          saveAuthHashSign(res.hashSign);
+        }
+        saveSessionEmail(res.account.email);
+      } else {
+        setCurrentUser(null);
+        setAuthToken(null);
+        setAuthHashSign(null);
+        saveAuthToken(null);
+        saveAuthHashSign(null);
+        saveSessionEmail(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const currentTrack = DEMO_TRACKS[activeSource];
 
@@ -71,72 +103,95 @@ function SyncroBytShell() {
     handleOpenPortal('checkout', os);
   };
 
-  const handleSignup = (input: {
+  const handleSignup = async (input: {
     fullName: string;
     email: string;
     password: string;
-  }): { ok: boolean; error?: string } => {
-    const result = registerAccountInList(accounts, input);
+  }): Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> => {
+    const cleanEmail = normalizeEmail(input.email);
+    const matchingGuestLicense =
+      pendingGuestLicense && normalizeEmail(pendingGuestLicense.email) === cleanEmail
+        ? pendingGuestLicense.license
+        : null;
+
+    const result = await registerWithApi({
+      ...input,
+      pendingLicense: matchingGuestLicense,
+    });
+
     if (!result.ok || !result.account) {
-      return { ok: false, error: result.error };
+      return { ok: false, error: result.error, errors: result.errors };
     }
 
-    let nextAccounts = result.accounts;
-    const cleanEmail = normalizeEmail(result.account.email);
-
-    if (pendingGuestLicense && normalizeEmail(pendingGuestLicense.email) === cleanEmail) {
-      nextAccounts = nextAccounts.map((acc) =>
-        normalizeEmail(acc.email) === cleanEmail
-          ? { ...acc, license: pendingGuestLicense.license }
-          : acc
-      );
+    if (matchingGuestLicense) {
       setPendingGuestLicense(null);
     }
 
-    setAccounts(nextAccounts);
-    saveStoredAccounts(nextAccounts);
-    setSessionEmail(cleanEmail);
-    saveSessionEmail(cleanEmail);
+    setCurrentUser(result.account);
+    setAuthToken(result.token ?? null);
+    setAuthHashSign(result.hashSign ?? null);
+    saveAuthToken(result.token ?? null);
+    saveAuthHashSign(result.hashSign ?? null);
+    saveSessionEmail(result.account.email);
     return { ok: true };
   };
 
-  const handleLogin = (input: {
+  const handleLogin = async (input: {
     email: string;
     password: string;
-  }): { ok: boolean; error?: string } => {
-    const result = authenticateAccountInList(accounts, input);
+  }): Promise<{ ok: boolean; error?: string; errors?: Record<string, string> }> => {
+    const result = await loginWithApi(input);
     if (!result.ok || !result.account) {
-      return { ok: false, error: result.error };
+      return { ok: false, error: result.error, errors: result.errors };
     }
-    const cleanEmail = normalizeEmail(result.account.email);
-    setSessionEmail(cleanEmail);
-    saveSessionEmail(cleanEmail);
+
+    setCurrentUser(result.account);
+    setAuthToken(result.token ?? null);
+    setAuthHashSign(result.hashSign ?? null);
+    saveAuthToken(result.token ?? null);
+    saveAuthHashSign(result.hashSign ?? null);
+    saveSessionEmail(result.account.email);
     return { ok: true };
   };
 
   const handleSignOut = () => {
-    setSessionEmail(null);
+    void logoutWithApi();
+    setCurrentUser(null);
+    setAuthToken(null);
+    setAuthHashSign(null);
+    saveAuthToken(null);
+    saveAuthHashSign(null);
     saveSessionEmail(null);
   };
 
-  const handleLicensePurchased = (
+  const handleLicensePurchased = async (
     email: string,
     osPlatform: OsPlatform
-  ): SyncroBytLicense => {
-    const targetEmail = currentUser?.email ?? email;
-    const attached = attachLicenseInList(accounts, targetEmail, osPlatform, LICENSE_PRICE_DISPLAY);
-
-    if (attached.updatedAccount) {
-      setAccounts(attached.accounts);
-      saveStoredAccounts(attached.accounts);
-    } else {
-      setPendingGuestLicense({
-        email: normalizeEmail(email),
-        license: attached.license,
-      });
+  ): Promise<SyncroBytLicense> => {
+    if (currentUser) {
+      const res = await purchaseLicenseWithApi(osPlatform, LICENSE_PRICE_DISPLAY, authToken);
+      if (res.ok && res.license && res.account) {
+        setCurrentUser(res.account);
+        if (res.hashSign) {
+          setAuthHashSign(res.hashSign);
+          saveAuthHashSign(res.hashSign);
+        }
+        return res.license;
+      }
+      throw new Error(res.error ?? 'Could not complete license checkout.');
     }
 
-    return attached.license;
+    const fallbackLicense: SyncroBytLicense = {
+      key: generateLicenseKey(email, osPlatform),
+      osPlatform,
+      purchasedAt: new Date().toISOString(),
+      priceDisplay: LICENSE_PRICE_DISPLAY,
+    };
+    setPendingGuestLicense({
+      email: normalizeEmail(email),
+      license: fallbackLicense,
+    });
+    return fallbackLicense;
   };
 
   return (
@@ -172,6 +227,7 @@ function SyncroBytShell() {
           initialTab={portalTab}
           defaultOs={checkoutOs}
           currentUser={currentUser}
+          authHashSign={authHashSign}
           onClose={() => setIsPortalOpen(false)}
           onSignup={handleSignup}
           onLogin={handleLogin}

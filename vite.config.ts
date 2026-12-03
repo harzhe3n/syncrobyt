@@ -1,14 +1,31 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {createApiRouter} from './server/app.ts';
 
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'syncrobyt-auth-api-middleware',
+        apply: 'serve',
+        configureServer(server) {
+          const apiApp = express();
+          apiApp.use('/api', createApiRouter());
+          server.middlewares.use((req, res, next) => {
+            if (req.url?.startsWith('/api')) {
+              apiApp(req as Parameters<typeof apiApp>[0], res as Parameters<typeof apiApp>[1], next);
+              return;
+            }
+            next();
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
