@@ -72,6 +72,13 @@ export interface AdminOrdersApiResult {
   orders?: Array<PaymentOrder & { userId: string }>;
 }
 
+export interface AdminFreeAccountApiResult {
+  ok: boolean;
+  error?: string;
+  errors?: Record<string, string>;
+  account?: SyncroBytAccount;
+}
+
 export interface SignupInput {
   fullName: string;
   email: string;
@@ -387,6 +394,33 @@ export async function fetchAdminOrders(adminSecret: string): Promise<AdminOrders
     const data = await parseJsonSafe<AdminOrdersApiResult>(res);
     if (!res.ok || !data?.ok) {
       return { ok: false, error: data?.error ?? 'Could not load payment requests.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the admin server.' };
+  }
+}
+
+export async function createFreeAccountWithApi(
+  input: SignupInput & { computerId: string },
+  adminSecret: string
+): Promise<AdminFreeAccountApiResult> {
+  try {
+    const res = await fetch('/api/admin/accounts/free', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminSecret}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonSafe<AdminFreeAccountApiResult>(res);
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error ?? 'Could not create the free customer account.',
+        errors: data?.errors,
+      };
     }
     return data;
   } catch {

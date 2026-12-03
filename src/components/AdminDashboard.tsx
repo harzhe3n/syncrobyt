@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
 import {
   approvePaymentOrder,
+  createFreeAccountWithApi,
   fetchAdminOrders,
   PaymentOrder,
   rejectPaymentOrder,
 } from '../utils/accountStore';
 
 type AdminOrder = PaymentOrder & { userId: string };
+type FreeAccountForm = {
+  fullName: string;
+  email: string;
+  password: string;
+  computerId: string;
+};
 
 export const AdminDashboard: React.FC = () => {
   const [secretInput, setSecretInput] = useState('');
@@ -15,6 +22,19 @@ export const AdminDashboard: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [workingOrderId, setWorkingOrderId] = useState<string | null>(null);
+  const [freeAccountForm, setFreeAccountForm] = useState<FreeAccountForm>({
+    fullName: '',
+    email: '',
+    password: '',
+    computerId: '',
+  });
+  const [isCreatingFreeAccount, setIsCreatingFreeAccount] = useState(false);
+  const [freeAccountError, setFreeAccountError] = useState<string | null>(null);
+  const [freeAccountResult, setFreeAccountResult] = useState<{
+    email: string;
+    computerId: string;
+    key: string;
+  } | null>(null);
 
   const loadOrders = async (secret: string) => {
     setIsLoading(true);
@@ -58,6 +78,43 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
     await loadOrders(adminSecret);
+  };
+
+  const handleCreateFreeAccount = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isCreatingFreeAccount) return;
+    const computerId = freeAccountForm.computerId.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (!/^(?:SB)?[A-HJ-NP-Z2-9]{16}$/.test(computerId)) {
+      setFreeAccountError('Enter a valid SyncroByt Computer ID.');
+      return;
+    }
+    if (
+      !window.confirm(
+        `Create a free account and issue a license for ${freeAccountForm.email} on ${computerId}?`
+      )
+    ) {
+      return;
+    }
+
+    setIsCreatingFreeAccount(true);
+    setFreeAccountError(null);
+    setFreeAccountResult(null);
+    const result = await createFreeAccountWithApi(
+      { ...freeAccountForm, computerId },
+      adminSecret
+    );
+    setIsCreatingFreeAccount(false);
+    if (!result.ok || !result.account?.license) {
+      setFreeAccountError(result.error ?? 'Could not create the free account and license.');
+      return;
+    }
+
+    setFreeAccountResult({
+      email: result.account.email,
+      computerId: result.account.license.computerId ?? computerId,
+      key: result.account.license.key,
+    });
+    setFreeAccountForm({ fullName: '', email: '', password: '', computerId: '' });
   };
 
   const pendingOrders = orders.filter((order) => order.status === 'pending');
@@ -121,6 +178,9 @@ export const AdminDashboard: React.FC = () => {
                   setAdminSecret('');
                   setSecretInput('');
                   setOrders([]);
+                  setFreeAccountForm({ fullName: '', email: '', password: '', computerId: '' });
+                  setFreeAccountError(null);
+                  setFreeAccountResult(null);
                 }}
                 className="rounded-full border border-white/15 px-4 py-2 text-sm hover:bg-white/10"
               >
@@ -138,6 +198,91 @@ export const AdminDashboard: React.FC = () => {
 
         {adminSecret && (
           <div className="space-y-8">
+            <section className="rounded-2xl border border-violet-300/20 bg-violet-300/[0.04] p-5">
+              <h2 className="text-lg font-semibold">Create a free account and license</h2>
+              <p className="mt-1 text-sm text-white/55">
+                This admin-only action skips payment and binds the free activation key to the supplied Computer ID.
+              </p>
+              <form onSubmit={handleCreateFreeAccount} className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="text-xs text-white/65">
+                  Customer name
+                  <input
+                    value={freeAccountForm.fullName}
+                    onChange={(event) =>
+                      setFreeAccountForm({ ...freeAccountForm, fullName: event.target.value })
+                    }
+                    autoComplete="name"
+                    required
+                    minLength={2}
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-violet-400"
+                  />
+                </label>
+                <label className="text-xs text-white/65">
+                  Customer email
+                  <input
+                    type="email"
+                    value={freeAccountForm.email}
+                    onChange={(event) =>
+                      setFreeAccountForm({ ...freeAccountForm, email: event.target.value })
+                    }
+                    autoComplete="email"
+                    required
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-violet-400"
+                  />
+                </label>
+                <label className="text-xs text-white/65">
+                  Temporary password
+                  <input
+                    type="password"
+                    value={freeAccountForm.password}
+                    onChange={(event) =>
+                      setFreeAccountForm({ ...freeAccountForm, password: event.target.value })
+                    }
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-violet-400"
+                  />
+                </label>
+                <label className="text-xs text-white/65">
+                  SyncroByt Computer ID
+                  <input
+                    value={freeAccountForm.computerId}
+                    onChange={(event) =>
+                      setFreeAccountForm({ ...freeAccountForm, computerId: event.target.value.toUpperCase() })
+                    }
+                    placeholder="SB-ABCD-EFGH-JKLM-NPQR"
+                    autoComplete="off"
+                    required
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-violet-400"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={isCreatingFreeAccount}
+                  className="rounded-full bg-violet-500 px-4 py-2.5 text-sm font-semibold text-black hover:bg-violet-400 disabled:opacity-60 sm:col-span-2 sm:justify-self-start"
+                >
+                  {isCreatingFreeAccount ? 'Creating…' : 'Create free account and issue key'}
+                </button>
+              </form>
+              {freeAccountError && (
+                <p role="alert" className="mt-3 text-sm text-rose-300">
+                  {freeAccountError}
+                </p>
+              )}
+              {freeAccountResult && (
+                <div role="status" className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-400/[0.06] p-4 text-sm">
+                  <p className="font-semibold text-emerald-200">Free account and activation key created.</p>
+                  <p className="mt-2 text-white/65">Account: {freeAccountResult.email}</p>
+                  <p className="text-white/65">Computer ID: <span className="font-mono">{freeAccountResult.computerId}</span></p>
+                  <p className="mt-2 break-all font-mono text-emerald-100">{freeAccountResult.key}</p>
+                  <p className="mt-2 text-xs text-white/50">
+                    Give the customer their login details and this key through a secure channel.
+                  </p>
+                </div>
+              )}
+            </section>
+
             <section>
               <h2 className="mb-3 text-lg font-semibold">Pending</h2>
               {pendingOrders.length === 0 ? (

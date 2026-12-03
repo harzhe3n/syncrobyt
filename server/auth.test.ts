@@ -300,3 +300,85 @@ test('accounts only receive a license after an admin approves a pending payment 
     assert.equal(logoutRes.status, 200);
   });
 });
+
+test('admin can create a free customer account with a Computer ID-bound license', async () => {
+  await withServer(async (baseUrl) => {
+    const body = {
+      fullName: 'Free Customer',
+      email: 'free@example.com',
+      password: 'temporary-password',
+      computerId: 'SB-ABCD-EFGH-JKLM-NPQR',
+    };
+
+    const denied = await fetch(`${baseUrl}/api/admin/accounts/free`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(denied.status, 401);
+
+    const invalidComputerId = await fetch(`${baseUrl}/api/admin/accounts/free`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${TEST_ADMIN_SECRET}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ...body, computerId: 'not-an-id' }),
+    });
+    assert.equal(invalidComputerId.status, 400);
+
+    const created = await fetch(`${baseUrl}/api/admin/accounts/free`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${TEST_ADMIN_SECRET}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    assert.equal(created.status, 201);
+    const createdJson = (await created.json()) as {
+      ok: boolean;
+      account: {
+        email: string;
+        passwordHash?: string;
+        license: {
+          key: string;
+          computerId: string;
+          priceDisplay: string;
+          purchasedAt: string;
+        } | null;
+      };
+    };
+    assert.equal(createdJson.ok, true);
+    assert.equal(createdJson.account.email, 'free@example.com');
+    assert.equal(createdJson.account.passwordHash, undefined);
+    const freeLicense = createdJson.account.license;
+    assert.ok(freeLicense);
+    assert.equal(freeLicense.key, 'TEST-KEY-SB-ABCD-EFGH-JKLM-NPQR');
+    assert.equal(freeLicense.computerId, 'SB-ABCD-EFGH-JKLM-NPQR');
+    assert.equal(freeLicense.priceDisplay, 'Free (admin grant)');
+    assert.ok(Number.isFinite(Date.parse(freeLicense.purchasedAt)));
+
+    const login = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: body.email, password: body.password }),
+    });
+    assert.equal(login.status, 200);
+    const loginJson = (await login.json()) as {
+      account: { license: { key: string; computerId: string } | null };
+    };
+    assert.equal(loginJson.account.license?.key, createdJson.account.license?.key);
+    assert.equal(loginJson.account.license?.computerId, body.computerId);
+
+    const duplicate = await fetch(`${baseUrl}/api/admin/accounts/free`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${TEST_ADMIN_SECRET}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    assert.equal(duplicate.status, 409);
+  });
+});

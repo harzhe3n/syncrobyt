@@ -25,6 +25,10 @@ The checkout creates a pending payment request and collects the buyer's SyncroBy
 Computer ID and FIB sender phone. An admin must verify the transfer at `/admin`
 before the account receives its PC-bound activation key.
 
+The admin page also supports creating a customer account with a free, PC-bound
+activation key. Use this only for intentional free grants; it bypasses payment
+verification.
+
 Set these server-only values in `.env` (never commit that file):
 
 - `AUTH_SECRET`: a random secret of at least 32 bytes.

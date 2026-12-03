@@ -371,6 +371,60 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     return true;
   };
 
+  router.post('/admin/accounts/free', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+
+    const computerIdInput =
+      typeof req.body?.computerId === 'string' ? req.body.computerId : '';
+    const computerId = normalizeComputerId(computerIdInput);
+    if (!computerId) {
+      res.status(400).json({ ok: false, error: 'Enter a valid SyncroByt Computer ID.' });
+      return;
+    }
+
+    const privateKey = process.env.SYNCROBYT_LICENSE_PRIVATE_KEY_B64?.trim() ?? '';
+    if (!options.licenseKeyGenerator && !privateKey) {
+      res.status(503).json({ ok: false, error: 'License signing is not configured on the server.' });
+      return;
+    }
+
+    let licenseKey: string;
+    try {
+      licenseKey = options.licenseKeyGenerator
+        ? options.licenseKeyGenerator(computerId)
+        : createLicenseKey(computerId, privateKey);
+    } catch (error) {
+      console.error('Could not generate an admin-granted SyncroByt license key:', error);
+      res.status(500).json({ ok: false, error: 'Could not generate the activation key.' });
+      return;
+    }
+
+    const created = store.registerWithLicense(
+      {
+        fullName: typeof req.body?.fullName === 'string' ? req.body.fullName : '',
+        email: typeof req.body?.email === 'string' ? req.body.email : '',
+        password: typeof req.body?.password === 'string' ? req.body.password : '',
+      },
+      {
+        key: licenseKey,
+        osPlatform: 'windows',
+        purchasedAt: new Date().toISOString(),
+        priceDisplay: 'Free (admin grant)',
+        computerId,
+      }
+    );
+    if (!created.ok || !created.account) {
+      res.status(created.status).json({
+        ok: false,
+        error: created.error,
+        errors: created.errors,
+      });
+      return;
+    }
+
+    res.status(201).json({ ok: true, account: created.account });
+  });
+
   router.get('/admin/orders', (req: Request, res: Response) => {
     if (!authorizeAdmin(req, res)) return;
     res.status(200).json({ ok: true, orders: orders.list() });

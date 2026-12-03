@@ -106,6 +106,26 @@ export class UserStore {
     errors?: Record<string, string>;
     account?: PublicAccount;
   } {
+    return this.createAccount(input, null);
+  }
+
+  registerWithLicense(input: RegisterPayload, license: SyncroBytLicense): {
+    ok: boolean;
+    status: number;
+    error?: string;
+    errors?: Record<string, string>;
+    account?: PublicAccount;
+  } {
+    return this.createAccount(input, license);
+  }
+
+  private createAccount(input: RegisterPayload, license: SyncroBytLicense | null): {
+    ok: boolean;
+    status: number;
+    error?: string;
+    errors?: Record<string, string>;
+    account?: PublicAccount;
+  } {
     const errors: Record<string, string> = {};
     const fullName = typeof input.fullName === 'string' ? input.fullName.trim() : '';
     const rawEmail = typeof input.email === 'string' ? input.email.trim() : '';
@@ -145,7 +165,7 @@ export class UserStore {
       email: cleanEmail,
       passwordHash: hashPassword(password),
       createdAt: new Date().toISOString(),
-      license: null,
+      license,
     };
 
     this.accounts.push(created);
