@@ -55,7 +55,7 @@ export const AdminDashboard: React.FC = () => {
     version: '',
     title: '',
     notes: '',
-    url: 'https://syncrobyt.com/api/download/windows',
+    url: 'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe',
     minVersion: '',
     notify: true,
   });
@@ -377,7 +377,7 @@ export const AdminDashboard: React.FC = () => {
                     onChange={(event) =>
                       setUpdateForm({ ...updateForm, url: event.target.value })
                     }
-                    placeholder="https://syncrobyt.com/api/download/windows"
+                    placeholder="https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe"
                     className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-rose-400"
                   />
                 </label>

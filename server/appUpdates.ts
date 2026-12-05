@@ -33,7 +33,8 @@ interface PersistedAppUpdates {
   history: AppUpdateRelease[];
 }
 
-const DEFAULT_DOWNLOAD_URL = 'https://syncrobyt.com/api/download/windows';
+const DEFAULT_DOWNLOAD_URL =
+  'https://github.com/harzhe3n/syncrobyt/releases/latest/download/SyncroBytSetup.exe';
 
 export function parseVersionTuple(raw: string | null | undefined): [number, number, number, number] | null {
   if (!raw) return null;
