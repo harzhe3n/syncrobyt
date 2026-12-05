@@ -1,11 +1,11 @@
 {
-    "version": "2.1.1",
-    "title": "SyncroByt v2.1.1 — Christmas Edition",
-    "published": "2026-12-05T17:58:00Z",
+    "version": "2.1.2",
+    "title": "SyncroByt v2.1.2 — Notifications Inbox",
+    "published": "2026-12-05T18:12:00Z",
     "channel": "stable",
-    "notes": "Native Rust GPU engine, Christmas theme, 5 new styles, Windows tray update notifications, and auto-updater fix.",
-    "url": "https://github.com/harzhe3n/syncrobyt/releases/download/v2.1.1/SyncroBytSetup.exe",
-    "sha256": "A823F5FBED4502F13A0297F5761E9DB3BC78FB139C359F4ED4BB748EAA7398C1",
-    "size": 21212160,
+    "notes": "Added the top-bar Notifications Inbox button in Control Center with live unread badges, history, mark-as-read persistence, one-click updates, and full EN/KU/AR support.",
+    "url": "https://github.com/harzhe3n/syncrobyt/releases/download/v2.1.2/SyncroBytSetup.exe",
+    "sha256": "9154451A4233D32B32D799592C79E6582732C4549C2E8B48ED7865734D680798",
+    "size": 21245440,
     "notify": true
 }

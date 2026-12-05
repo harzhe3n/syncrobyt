@@ -79,9 +79,10 @@ function defaultSeedRelease(): AppUpdateRelease {
       try {
         const raw = JSON.parse(fs.readFileSync(p, 'utf8')) as Partial<AppUpdateRelease>;
         if (raw.version && parseVersionTuple(raw.version)) {
+          const cleanVersion = raw.version.trim().replace(/^[vV]+/, '');
           return {
-            id: 'upd_seed',
-            version: raw.version.trim().replace(/^[vV]+/, ''),
+            id: `upd_seed_${cleanVersion}`,
+            version: cleanVersion,
             title: (raw.title ?? `SyncroByt v${raw.version}`).trim(),
             notes: (raw.notes ?? 'Bug fixes and improvements.').trim(),
             url: raw.url && isAllowedUpdateUrl(raw.url) ? raw.url.trim() : DEFAULT_DOWNLOAD_URL,
@@ -284,6 +285,19 @@ export class AppUpdateStore {
       required: boolean;
       publishedAt: string;
     }>;
+    inbox: Array<{
+      id: string;
+      type: 'app_update';
+      version: string;
+      title: string;
+      message: string;
+      url: string;
+      sha256: string;
+      size: number;
+      required: boolean;
+      isUpdate: boolean;
+      publishedAt: string;
+    }>;
   } {
     const latest = this.getLatest();
     const hasValidCurrent = Boolean(parseVersionTuple(currentVersion));
@@ -311,6 +325,28 @@ export class AppUpdateStore {
           ]
         : [];
 
-    return { hasUpdate, required, latest, notifications };
+    const inbox = this.history
+      .filter((entry) => entry.notify !== false)
+      .slice(0, 15)
+      .map((entry) => ({
+        id: entry.id,
+        type: 'app_update' as const,
+        version: entry.version,
+        title: entry.title,
+        message: entry.notes,
+        url: entry.url,
+        sha256: entry.sha256,
+        size: entry.size,
+        required:
+          hasValidCurrent && Boolean(entry.minVersion)
+            ? compareVersionStrings(currentVersion!, entry.minVersion!) < 0
+            : false,
+        isUpdate: hasValidCurrent
+          ? compareVersionStrings(entry.version, currentVersion!) > 0
+          : false,
+        publishedAt: entry.published,
+      }));
+
+    return { hasUpdate, required, latest, notifications, inbox };
   }
 }

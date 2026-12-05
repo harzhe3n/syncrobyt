@@ -94,17 +94,23 @@ test('app update notification endpoints serve live manifest and notify older app
     assert.equal(manifest.title, 'Christmas Update');
     assert.equal(manifest.notes, 'Christmas Glow style and festive theme.');
 
-    // 5. Desktop app polling /api/app/notifications?version=2.0.1 receives update notification
+    // 5. Desktop app polling /api/app/notifications?version=2.0.1 receives update notification + full inbox history
     const notifRes = await fetch(`${baseUrl}/api/app/notifications?version=2.0.1`);
     assert.equal(notifRes.status, 200);
     const notifData = (await notifRes.json()) as {
       hasUpdate: boolean;
       notifications: Array<{ version: string; title: string; message: string }>;
+      inbox: Array<{ id: string; version: string; title: string; message: string; isUpdate: boolean }>;
     };
     assert.equal(notifData.hasUpdate, true);
     assert.equal(notifData.notifications.length, 1);
     assert.equal(notifData.notifications[0].version, '2.2.0');
     assert.equal(notifData.notifications[0].title, 'Christmas Update');
+    assert.equal(notifData.inbox.length, 2);
+    assert.equal(notifData.inbox[0].version, '2.2.0');
+    assert.equal(notifData.inbox[0].isUpdate, true);
+    assert.equal(notifData.inbox[1].version, '2.0.1');
+    assert.equal(notifData.inbox[1].isUpdate, false);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
