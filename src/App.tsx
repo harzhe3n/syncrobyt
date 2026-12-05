@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { MotionConfig } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Navbar } from './components/Navbar';
 import { HeroFramedStage } from './components/HeroFramedStage';
 import { ModesAndPlatformsSection } from './components/ModesAndPlatformsSection';
@@ -12,13 +12,9 @@ import { FaqAndClosingSection } from './components/FaqAndClosingSection';
 import { Footer } from './components/StudioModalsAndFooter';
 import { AccountModal, PortalTab } from './components/AccountModal';
 import { AdminDashboard } from './components/AdminDashboard';
-import { UiProvider } from './utils/i18n';
-import {
-  DEMO_TRACKS,
-  MusicSource,
-  OsPlatform,
-  WallpaperModeId,
-} from './utils/lyricsEngine';
+import { ChristmasSnowfall } from './components/ChristmasDecor';
+import { UiProvider, useUi } from './utils/i18n';
+import { OsPlatform } from './utils/lyricsEngine';
 import {
   AuthHashSign,
   PaymentOrder,
@@ -39,8 +35,7 @@ import {
 } from './utils/accountStore';
 
 function SyncroBytShell() {
-  const [activeMode, setActiveMode] = useState<WallpaperModeId>('luminous-vine');
-  const [activeSource, setActiveSource] = useState<MusicSource>('spotify');
+  const { lang, theme, christmas } = useUi();
 
   const [isPortalOpen, setIsPortalOpen] = useState<boolean>(false);
   const [portalTab, setPortalTab] = useState<PortalTab>('signup');
@@ -67,6 +62,7 @@ function SyncroBytShell() {
       );
     }
   }, []);
+
   useEffect(() => {
     let active = true;
     const storedToken = loadAuthToken();
@@ -97,16 +93,6 @@ function SyncroBytShell() {
       active = false;
     };
   }, []);
-
-  const currentTrack = DEMO_TRACKS[activeSource];
-
-  const handleSelectSource = (source: MusicSource) => {
-    setActiveSource(source);
-  };
-
-  const handleSelectModeAndPreview = (mode: WallpaperModeId) => {
-    setActiveMode(mode);
-  };
 
   const handleOpenPortal = (tab: PortalTab, os: OsPlatform = 'windows') => {
     setCheckoutOs(os);
@@ -220,32 +206,41 @@ function SyncroBytShell() {
 
   return (
     <MotionConfig reducedMotion="never">
-      <div className="min-h-screen bg-[#FAFAFC] dark:bg-black text-zinc-950 dark:text-white flex flex-col transition-colors duration-300">
+      <div className="min-h-screen bg-[#FAFAFC] dark:bg-[#090608] text-zinc-950 dark:text-white flex flex-col transition-colors duration-300">
+        {christmas && <ChristmasSnowfall isDark={theme === 'dark'} />}
+
         <Navbar onOpenPortal={(tab) => handleOpenPortal(tab)} />
 
-        <main className="flex-1">
-          <HeroFramedStage
-            activeSource={activeSource}
-            onSelectSource={handleSelectSource}
-            currentTrack={currentTrack}
-            currentUser={currentUser}
-            onOpenCheckout={handleOpenCheckout}
-            onOpenAccount={(tab) =>
-              handleOpenPortal(currentUser ? 'account' : tab ?? 'signup')
-            }
-          />
+        {/* Animated Language Switch Container */}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={lang}
+            initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -4, filter: 'blur(3px)' }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="flex-1 flex flex-col"
+          >
+            <main className="flex-1">
+              <HeroFramedStage
+                currentUser={currentUser}
+                onOpenCheckout={handleOpenCheckout}
+                onOpenAccount={(tab) =>
+                  handleOpenPortal(currentUser ? 'account' : tab ?? 'signup')
+                }
+              />
 
-          <ModesAndPlatformsSection
-            activeMode={activeMode}
-            currentUser={currentUser}
-            onSelectModeAndPreview={handleSelectModeAndPreview}
-            onOpenCheckout={handleOpenCheckout}
-          />
+              <ModesAndPlatformsSection
+                currentUser={currentUser}
+                onOpenCheckout={handleOpenCheckout}
+              />
 
-          <FaqAndClosingSection />
-        </main>
+              <FaqAndClosingSection />
+            </main>
 
-        <Footer />
+            <Footer />
+          </motion.div>
+        </AnimatePresence>
 
         <AccountModal
           isOpen={isPortalOpen}

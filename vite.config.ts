@@ -4,6 +4,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {AppUpdateStore} from './server/appUpdates.ts';
 import {createApiRouter} from './server/app.ts';
 
 export default defineConfig(() => {
@@ -16,9 +17,14 @@ export default defineConfig(() => {
         apply: 'serve',
         configureServer(server) {
           const apiApp = express();
-          apiApp.use('/api', createApiRouter());
+          const sharedUpdates = new AppUpdateStore();
+          apiApp.get('/updates/latest.json', (_req, res) => {
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(200).json(sharedUpdates.toManifestJson());
+          });
+          apiApp.use('/api', createApiRouter({appUpdates: sharedUpdates}));
           server.middlewares.use((req, res, next) => {
-            if (req.url?.startsWith('/api')) {
+            if (req.url?.startsWith('/api') || req.url?.startsWith('/updates/latest.json')) {
               apiApp(req as Parameters<typeof apiApp>[0], res as Parameters<typeof apiApp>[1], next);
               return;
             }

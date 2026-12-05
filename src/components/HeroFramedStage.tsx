@@ -1,200 +1,133 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowDown, Download, User, UserCheck } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { ArrowDown, Download, Pause, Play, RotateCcw, Snowflake, User, UserCheck } from 'lucide-react';
 import { motion } from 'motion/react';
-import {
-  LICENSE_PRICE_DISPLAY,
-  MusicSource,
-  OsPlatform,
-  TrackData,
-} from '../utils/lyricsEngine';
+import { LICENSE_PRICE_DISPLAY, OsPlatform } from '../utils/lyricsEngine';
 import { SyncroBytAccount } from '../utils/accountStore';
 import { WINDOWS_INSTALLER_DOWNLOAD_URL } from '../utils/downloads';
 import { useUi } from '../utils/i18n';
-import { HERO_SCENES, HeroLyricBackdrop, HeroSceneId } from './HeroLyricBackdrop';
+import { HeroAppLyricShowcase } from './HeroLyricBackdrop';
+import { CardSnowCapSvg } from './ChristmasDecor';
 
 interface HeroFramedStageProps {
-  activeSource: MusicSource;
-  onSelectSource: (source: MusicSource) => void;
-  currentTrack: TrackData;
   currentUser: SyncroBytAccount | null;
   onOpenCheckout: (os?: OsPlatform) => void;
   onOpenAccount: (tab?: 'signup' | 'login') => void;
 }
 
-const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
-
 export const HeroFramedStage: React.FC<HeroFramedStageProps> = ({
-  activeSource,
-  onSelectSource,
   currentUser,
   onOpenCheckout,
   onOpenAccount,
 }) => {
-  const { t, lang, theme } = useUi();
+  const { t, theme, christmas } = useUi();
   const isDark = theme === 'dark';
-  // ?scene=lens-pulse pins one mode (deep link / QA); otherwise the hero cycles by itself.
-  const pinnedScene = (() => {
-    if (typeof window === 'undefined') return -1;
-    const id = new URLSearchParams(window.location.search).get('scene');
-    return id ? HERO_SCENES.findIndex((s) => s.id === id) : -1;
-  })();
-  const [sceneIdx, setSceneIdx] = useState(pinnedScene >= 0 ? pinnedScene : 0);
-
-  // Seamless auto-cycling through SyncroByt's real hero showcase scenes
-  useEffect(() => {
-    if (pinnedScene >= 0) return;
-    const timer = window.setInterval(() => {
-      setSceneIdx((prev) => (prev + 1) % HERO_SCENES.length);
-    }, 5200);
-    return () => window.clearInterval(timer);
-  }, [pinnedScene]);
-
-  const activeScene: HeroSceneId = HERO_SCENES[sceneIdx].id;
   const firstName = currentUser?.fullName.trim().split(' ')[0];
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(true);
+
+  const togglePlay = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (el.paused) {
+      void el.play();
+      setIsPlaying(true);
+    } else {
+      el.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const restartVideo = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.currentTime = 0;
+    void el.play();
+    setIsPlaying(true);
+  };
 
   return (
     <section
       id="top"
-      className="relative w-full min-h-[620px] sm:min-h-[690px] flex flex-col items-center justify-center bg-[#FAFAFC] dark:bg-black pt-14 pb-14 sm:pt-16 sm:pb-16 px-6 overflow-hidden transition-colors duration-300"
+      className="relative w-full bg-[#FAFAFC] dark:bg-[#090608] pt-12 pb-16 sm:pt-16 sm:pb-24 px-4 sm:px-6 overflow-hidden transition-colors duration-300"
     >
-      {/* Ambient Violet Depth Aura Behind Everything */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
-      >
+      {/* Single calm ambient depth glow (no noisy orbs or chaotic backdrop) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
         <div
-          className="animate-orb-a absolute left-1/2 top-[48%] -translate-x-1/2 -translate-y-1/2 h-[480px] w-[780px] rounded-full blur-[165px]"
+          className="absolute left-1/2 top-[18%] -translate-x-1/2 h-[380px] w-[720px] rounded-full blur-[140px]"
           style={{
-            background: isDark
-              ? 'radial-gradient(circle, rgba(139,92,246,0.24) 0%, rgba(10,132,255,0.09) 48%, rgba(0,0,0,0) 76%)'
-              : 'radial-gradient(circle, rgba(139,92,246,0.18) 0%, rgba(56,189,248,0.08) 48%, rgba(255,255,255,0) 76%)',
+            background: christmas
+              ? isDark
+                ? 'radial-gradient(circle, rgba(225,29,72,0.22) 0%, rgba(255,216,138,0.06) 52%, transparent 76%)'
+                : 'radial-gradient(circle, rgba(225,29,72,0.12) 0%, rgba(255,216,138,0.06) 52%, transparent 76%)'
+              : isDark
+                ? 'radial-gradient(circle, rgba(139,92,246,0.22) 0%, rgba(10,132,255,0.06) 52%, transparent 76%)'
+                : 'radial-gradient(circle, rgba(139,92,246,0.12) 0%, rgba(56,189,248,0.06) 52%, transparent 76%)',
           }}
         />
       </div>
 
-      {/* Seamless Multi-Mode SyncroByt Hero Backdrop (Text Thread -> Constellation -> Luminous Vine -> Kinetic Drift -> Lens Pulse -> Code Flow) */}
-      <HeroLyricBackdrop activeScene={activeScene} />
+      <div className="relative z-10 mx-auto max-w-[1040px] flex flex-col items-center text-center">
+        {/* Optional subtle Christmas Edition pill */}
+        {christmas && (
+          <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-[#E11D48]/30 bg-[#E11D48]/10 px-3 py-1 text-[11px] font-semibold text-[#E11D48] dark:text-[#FF7A90]">
+            <Snowflake className="h-3 w-3" />
+            <span>{t.hero.badge}</span>
+          </div>
+        )}
 
-      {/* Measured Soft Central Scrim — Keeps Hero Copy Ultra-Crisp in Both Dark & Light Modes */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-[2]"
-        style={{
-          background: isDark
-            ? 'radial-gradient(ellipse 46% 36% at 50% 45%, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.34) 56%, rgba(0,0,0,0) 100%)'
-            : 'radial-gradient(ellipse 46% 36% at 50% 45%, rgba(250,250,252,0.86) 0%, rgba(250,250,252,0.42) 56%, rgba(250,250,252,0) 100%)',
-        }}
-      />
-
-      {/* Soft Top & Bottom Edge Vignettes */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-[2] h-20 bg-gradient-to-b from-[#FAFAFC] dark:from-black via-[#FAFAFC]/45 dark:via-black/45 to-transparent"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] h-20 bg-gradient-to-t from-[#FAFAFC] dark:from-black via-[#FAFAFC]/45 dark:via-black/45 to-transparent"
-      />
-
-      {/* Foreground Monumental Hero Copy & Primary Actions */}
-      <div className="relative z-10 -mt-4 sm:-mt-8 mx-auto max-w-[840px] text-center">
+        {/* Concise Hero Headline — calm, minimal, zero bouncy fireworks */}
         <h1
-          key={lang}
-          className="font-extrabold text-zinc-950 dark:text-white tracking-[-0.04em] leading-[1.08] dark:drop-shadow-[0_10px_42px_rgba(0,0,0,0.92)]"
+          className="font-extrabold text-zinc-950 dark:text-white tracking-[-0.04em] leading-[1.06]"
           style={{
-            fontSize: 'clamp(2.5rem, 5.6vw, 4.65rem)',
+            fontSize: 'clamp(2.35rem, 5.2vw, 4.35rem)',
             textWrap: 'balance',
           }}
         >
-          <span className="inline-flex flex-wrap justify-center gap-x-[0.26em]">
-            {t.hero.headlineTop.map((word, idx) => (
-              <motion.span
-                key={`${lang}-top-${idx}`}
-                initial={{ opacity: 0, y: 20, filter: 'blur(8px)' }}
-                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                transition={{
-                  duration: 0.65,
-                  delay: idx * 0.06,
-                  ease: EASE_OUT_EXPO,
-                }}
-                className="inline-block will-change-transform"
-              >
-                {word}
-              </motion.span>
-            ))}
-          </span>
+          <span>{t.hero.headlineTop}</span>
           <br />
-          <span className="inline-flex flex-wrap justify-center gap-x-[0.26em] leading-[1.2]">
-            {t.hero.headlineBottom.map((word, idx) => {
-              const gradDark =
-                idx === 0
-                  ? 'dark:from-white dark:to-[#F1E4FF]'
-                  : idx === 1
-                    ? 'dark:from-[#F1E4FF] dark:to-[#D1A3FF]'
-                    : 'dark:from-[#D1A3FF] dark:to-[#A855F7]';
-              const gradLight =
-                idx === 0
-                  ? 'from-zinc-950 to-[#6D28D9]'
-                  : idx === 1
-                    ? 'from-[#6D28D9] to-[#7C3AED]'
-                    : 'from-[#7C3AED] to-[#A855F7]';
-              return (
-                <motion.span
-                  key={`${lang}-bot-${idx}`}
-                  initial={{ opacity: 0, y: 22, filter: 'blur(8px)' }}
-                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                  transition={{
-                    duration: 0.7,
-                    delay: 0.18 + idx * 0.07,
-                    ease: EASE_OUT_EXPO,
-                  }}
-                  className={`inline-block pb-[0.14em] px-[0.03em] bg-gradient-to-r ${gradLight} ${gradDark} bg-clip-text text-transparent dark:drop-shadow-[0_4px_34px_rgba(168,85,247,0.42)] will-change-transform`}
-                >
-                  {word}
-                </motion.span>
-              );
-            })}
+          <span
+            className={`inline-block pb-[0.08em] bg-clip-text text-transparent bg-gradient-to-r ${
+              christmas
+                ? 'from-[#BE123C] via-[#E11D48] to-[#F59E0B] dark:from-white dark:via-[#FF7A90] dark:to-[#FFD88A]'
+                : 'from-zinc-950 via-[#7C3AED] to-[#A855F7] dark:from-white dark:via-[#E9D5FF] dark:to-[#A855F7]'
+            }`}
+          >
+            {t.hero.headlineBottom}
           </span>
         </h1>
 
-        <motion.p
-          key={`sub-${lang}`}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.58, delay: 0.32, ease: EASE_OUT_EXPO }}
-          className="mt-3 mx-auto max-w-xl text-sm sm:text-base text-zinc-600 dark:text-white/80 leading-relaxed"
-        >
+        <p className="mt-3 max-w-md text-sm sm:text-base text-zinc-600 dark:text-white/65">
           {t.hero.subtitle}
-        </motion.p>
+        </p>
 
-        {/* Primary Action Pair */}
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.56, delay: 0.42, ease: EASE_OUT_EXPO }}
-          className="mt-7 flex flex-wrap items-center justify-center gap-3.5"
-        >
+        {/* Primary Actions */}
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           {currentUser?.license ? (
             <motion.a
               href={WINDOWS_INSTALLER_DOWNLOAD_URL}
-              whileHover={{ scale: 1.035, y: -1.5 }}
-              whileTap={{ scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-              className="px-7 py-3 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-[#7C3AED] dark:hover:bg-[#E9D5FF] text-sm font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_36px_rgba(139,92,246,0.32)]"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.97 }}
+              className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-sm font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                christmas
+                  ? 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-[0_8px_28px_rgba(225,29,72,0.34)]'
+                  : 'bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-[#7C3AED] dark:hover:bg-[#E9D5FF] shadow-[0_8px_28px_rgba(139,92,246,0.28)]'
+              }`}
             >
-              <span className="inline-flex items-center gap-2">
-                <Download className="h-4 w-4" />
-                {t.licenseSection.getWin}
-              </span>
+              <Download className="h-4 w-4" />
+              <span>{t.licenseSection.getWin}</span>
             </motion.a>
           ) : (
             <motion.button
               type="button"
               onClick={() => onOpenCheckout('windows')}
-              whileHover={{ scale: 1.035, y: -1.5 }}
-              whileTap={{ scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-              className="px-7 py-3 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-[#7C3AED] dark:hover:bg-[#E9D5FF] text-sm font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_36px_rgba(139,92,246,0.32)]"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.97 }}
+              className={`px-6 py-2.5 rounded-full text-sm font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                christmas
+                  ? 'bg-[#E11D48] hover:bg-[#BE123C] text-white shadow-[0_8px_28px_rgba(225,29,72,0.34)]'
+                  : 'bg-zinc-950 dark:bg-white text-white dark:text-black hover:bg-[#7C3AED] dark:hover:bg-[#E9D5FF] shadow-[0_8px_28px_rgba(139,92,246,0.28)]'
+              }`}
             >
               {t.licenseSection.payOnline} — {LICENSE_PRICE_DISPLAY}
             </motion.button>
@@ -203,69 +136,98 @@ export const HeroFramedStage: React.FC<HeroFramedStageProps> = ({
           <motion.button
             type="button"
             onClick={() => onOpenAccount(currentUser ? 'login' : 'signup')}
-            whileHover={{ scale: 1.03, y: -1.5 }}
+            whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-black/15 dark:border-white/20 bg-white/80 dark:bg-black/65 backdrop-blur-md hover:bg-white dark:hover:bg-black/80 hover:border-[#8B5CF6]/60 text-sm font-semibold text-zinc-900 dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-sm dark:shadow-[0_8px_30px_rgba(0,0,0,0.7)]"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-black/12 dark:border-white/15 bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.09] text-sm font-semibold text-zinc-900 dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {currentUser ? (
               <>
-                <UserCheck className="h-4 w-4 text-[#8B5CF6] dark:text-[#C084FC]" />
+                <UserCheck className={`h-4 w-4 ${christmas ? 'text-[#FF7A90]' : 'text-[#A855F7]'}`} />
                 <span>{firstName ? t.hero.accountPossessive(firstName) : t.hero.myAccount}</span>
               </>
             ) : (
               <>
-                <User className="h-4 w-4 text-[#8B5CF6] dark:text-[#C084FC]" />
+                <User className={`h-4 w-4 ${christmas ? 'text-[#FF7A90]' : 'text-[#A855F7]'}`} />
                 <span>{t.hero.createAccount}</span>
               </>
             )}
           </motion.button>
-        </motion.div>
-
-        {/* Source Switcher + Explore All 14 Modes Link */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.54, delay: 0.5, ease: EASE_OUT_EXPO }}
-          className="mt-9 flex flex-wrap items-center justify-center gap-4"
-        >
-          <div
-            role="group"
-            aria-label="Hero Demo Music Source"
-            className="inline-flex items-center p-1 rounded-full border border-black/10 dark:border-white/14 bg-white/80 dark:bg-black/75 backdrop-blur-md shadow-sm dark:shadow-[0_8px_28px_rgba(0,0,0,0.7)]"
-          >
-            {(
-              [
-                { id: 'spotify', label: 'Spotify' },
-                { id: 'apple_music', label: 'Apple Music' },
-              ] as const
-            ).map((source) => {
-              const isSelected = activeSource === source.id;
-              return (
-                <button
-                  key={source.id}
-                  type="button"
-                  onClick={() => onSelectSource(source.id)}
-                  className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
-                    isSelected
-                      ? 'bg-[#8B5CF6] dark:bg-[#8B5CF6]/65 border border-[#C084FC]/50 text-white shadow-[0_0_16px_rgba(139,92,246,0.4)]'
-                      : 'border border-transparent text-zinc-600 dark:text-white/55 hover:text-zinc-950 dark:hover:text-white/90'
-                  }`}
-                >
-                  {source.label}
-                </button>
-              );
-            })}
-          </div>
 
           <a
-            href="#modes"
-            className="inline-flex items-center gap-1.5 rounded-full border border-black/10 dark:border-white/10 bg-white/75 dark:bg-black/55 px-3.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-white/75 hover:text-zinc-950 dark:hover:text-white backdrop-blur-md transition-colors whitespace-nowrap shrink-0"
+            href="#styles"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-black/8 dark:border-white/10 text-xs font-semibold text-zinc-600 dark:text-white/65 hover:text-zinc-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
           >
-            <span>{t.hero.tryAllModes}</span>
-            <ArrowDown className="h-3.5 w-3.5 text-[#8B5CF6] dark:text-[#C084FC]" />
+            <span>{t.hero.exploreStyles}</span>
+            <ArrowDown className={`h-3.5 w-3.5 ${christmas ? 'text-[#FF7A90]' : 'text-[#A855F7]'}`} />
           </a>
-        </motion.div>
+        </div>
+
+        {/* Authentic SyncroByt App Lyric Animation */}
+        <div className="mt-8 w-full">
+          <HeroAppLyricShowcase />
+        </div>
+
+        {/* Hero Tutorial Video Frame */}
+        <div className="relative mt-8 w-full max-w-[960px]">
+          {christmas && <CardSnowCapSvg className="pointer-events-none absolute -top-2 inset-x-8 z-20 h-4 w-[calc(100%-4rem)]" />}
+
+          <div
+            data-testid="hero-tutorial-video-card"
+            className={`relative rounded-[24px] p-[1px] bg-gradient-to-b ${
+              christmas
+                ? 'from-[#FF7A90]/45 via-black/10 dark:via-white/12 to-black/5 dark:to-white/5 shadow-[0_24px_70px_rgba(200,30,62,0.20)]'
+                : 'from-[#A855F7]/45 via-black/10 dark:via-white/12 to-black/5 dark:to-white/5 shadow-[0_24px_70px_rgba(124,58,237,0.18)]'
+            }`}
+          >
+            <div className="relative overflow-hidden rounded-[23px] bg-[#0B090E]">
+              {/* Subtle top bar over video */}
+              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-2.5 border-b border-white/10 bg-black/50 backdrop-blur-md text-xs">
+                <div className="inline-flex items-center gap-2 text-white/80 font-semibold">
+                  <span
+                    className={`h-2 w-2 rounded-full ${christmas ? 'bg-[#FF4567]' : 'bg-[#A855F7]'}`}
+                  />
+                  <span>{t.hero.tutorialLabel}</span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={isPlaying ? 'Pause tutorial' : 'Play tutorial'}
+                    className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.14] px-2.5 py-1 text-[11px] font-medium text-white/85 transition-colors cursor-pointer"
+                  >
+                    {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                    <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={restartVideo}
+                    aria-label="Restart tutorial"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.14] text-white/75 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative aspect-video w-full bg-[#09070C]">
+                <video
+                  ref={videoRef}
+                  src="/assets/syncrobyt-tutorial.mp4"
+                  poster="/assets/syncrobyt-tutorial-poster.jpg"
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  controls
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );

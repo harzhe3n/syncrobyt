@@ -16,6 +16,7 @@ import {
   verifyFibWebhookAuth,
 } from './fibPayment.ts';
 import { ActivationCodeStore } from './activationCodes.ts';
+import { AppUpdateStore } from './appUpdates.ts';
 import { KeyLeaseStore, normalizeLicenseKeyInput } from './keyLeases.ts';
 import { createLicenseKey, normalizeComputerId } from './licenseKeys.ts';
 import {
@@ -43,6 +44,7 @@ export interface ServerAppOptions {
   orders?: PaymentOrderStore;
   processedFibStore?: ProcessedFibTxStore;
   activationCodes?: ActivationCodeStore;
+  appUpdates?: AppUpdateStore;
   keyLeases?: KeyLeaseStore;
   secret?: string;
   adminSecret?: string;
@@ -162,6 +164,7 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   const orders = options.orders ?? new PaymentOrderStore();
   const processedFibStore = options.processedFibStore ?? new ProcessedFibTxStore();
   const activationCodes = options.activationCodes ?? new ActivationCodeStore();
+  const appUpdates = options.appUpdates ?? new AppUpdateStore();
   const keyLeases = options.keyLeases ?? new KeyLeaseStore();
   const secret = options.secret ?? getAuthSecret();
   const adminSecret = options.adminSecret ?? process.env.ADMIN_SECRET?.trim() ?? '';
@@ -181,6 +184,25 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
   router.get('/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'syncrobyt-auth', timestamp: new Date().toISOString() });
   });
+
+  const handleAppUpdateCheck = (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const rawCurrent =
+      typeof req.query?.version === 'string'
+        ? req.query.version
+        : typeof req.query?.current === 'string'
+          ? req.query.current
+          : typeof req.headers['x-app-version'] === 'string'
+            ? req.headers['x-app-version']
+            : null;
+    res.status(200).json({
+      ok: true,
+      ...appUpdates.checkForClient(rawCurrent),
+    });
+  };
+
+  router.get('/updates/latest', handleAppUpdateCheck);
+  router.get('/app/notifications', handleAppUpdateCheck);
 
   router.get('/download/windows', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -884,6 +906,62 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
     }
   });
 
+  router.get('/admin/updates', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      ok: true,
+      latest: appUpdates.getLatest(),
+      history: appUpdates.listHistory(),
+    });
+  });
+
+  router.post('/admin/updates', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    const rawSize = req.body?.size;
+    const parsedSize =
+      typeof rawSize === 'number'
+        ? rawSize
+        : typeof rawSize === 'string' && rawSize.trim() !== ''
+          ? Number(rawSize)
+          : 0;
+    const published = appUpdates.publish({
+      version: typeof req.body?.version === 'string' ? req.body.version : '',
+      title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+      notes: typeof req.body?.notes === 'string' ? req.body.notes : '',
+      url: typeof req.body?.url === 'string' ? req.body.url : undefined,
+      sha256: typeof req.body?.sha256 === 'string' ? req.body.sha256 : undefined,
+      size: Number.isFinite(parsedSize) ? parsedSize : 0,
+      channel: typeof req.body?.channel === 'string' ? req.body.channel : 'stable',
+      minVersion: typeof req.body?.minVersion === 'string' ? req.body.minVersion : null,
+      notify: req.body?.notify !== false,
+    });
+    if (!published.ok) {
+      res.status(published.status).json({ ok: false, error: published.error });
+      return;
+    }
+    res.status(201).json({
+      ok: true,
+      release: published.release,
+      latest: appUpdates.getLatest(),
+      history: appUpdates.listHistory(),
+    });
+  });
+
+  router.delete('/admin/updates/:id', (req: Request, res: Response) => {
+    if (!authorizeAdmin(req, res)) return;
+    const removed = appUpdates.deleteById(req.params.id);
+    if (!removed.ok) {
+      res.status(removed.status).json({ ok: false, error: removed.error });
+      return;
+    }
+    res.status(200).json({
+      ok: true,
+      latest: appUpdates.getLatest(),
+      history: appUpdates.listHistory(),
+    });
+  });
+
   router.get('/admin/codes', (req: Request, res: Response) => {
     if (!authorizeAdmin(req, res)) return;
     res.status(200).json({ ok: true, codes: activationCodes.list() });
@@ -1137,6 +1215,11 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
           ...(targetAccount.phone ? { phone: `0${targetAccount.phone}` } : {}),
         };
       },
+      publishAppUpdate: (input) => {
+        const res = appUpdates.publish(input);
+        if (!res.ok) return { ok: false, error: res.error };
+        return { ok: true, version: res.release.version, title: res.release.title };
+      },
     });
   }
 
@@ -1145,7 +1228,15 @@ export function createApiRouter(options: ServerAppOptions = {}): Router {
 
 export function createServerApp(options: ServerAppOptions = {}) {
   const app = express();
-  app.use('/api', createApiRouter(options));
+  const sharedUpdates = options.appUpdates ?? new AppUpdateStore();
+
+  // Dynamic manifest endpoint polled by the SyncroByt desktop app for live update notifications
+  app.get('/updates/latest.json', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(sharedUpdates.toManifestJson());
+  });
+
+  app.use('/api', createApiRouter({ ...options, appUpdates: sharedUpdates }));
 
   if (options.serveStatic !== false) {
     const distDir = options.distDir ?? path.resolve(process.cwd(), 'dist');

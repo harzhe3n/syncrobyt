@@ -1,21 +1,27 @@
 import type { LangCode } from './i18n';
 
 export type WallpaperModeId =
+  | 'christmas-glow'
   | 'kinetic-drift'
   | 'lens-pulse'
   | 'kinetic-icons'
   | 'lens-icons'
+  | 'depth-zoom'
+  | 'poster-grid'
   | 'code-flow'
   | 'code-flow-icons'
   | 'luminous-vine'
   | 'web-slinger'
   | 'constellation'
   | 'pixel-run'
+  | 'metro-line'
   | 'text-thread'
+  | 'soft-focus'
   | 'glow'
   | 'movie-subtitle'
   | 'closed-captions';
 
+export type LyricStyleId = WallpaperModeId;
 export type StyleCategoryId = 'kinetic' | 'scenes' | 'phone' | 'classic';
 export type MusicSource = 'spotify' | 'apple_music';
 export type OsPlatform = 'windows';
@@ -52,17 +58,63 @@ export interface WallpaperModeConfig {
   name: string;
   category: StyleCategoryId;
   image: string;
-  shortDesc: string;
   accent: string;
+  badge?: 'holiday' | 'new';
 }
 
 export const WALLPAPER_MODES: WallpaperModeConfig[] = [
+  {
+    id: 'christmas-glow',
+    name: 'Christmas Glow',
+    category: 'scenes',
+    image: '/assets/styles/christmas-glow.jpg',
+    accent: '#FF4567',
+    badge: 'holiday',
+  },
+  {
+    id: 'soft-focus',
+    name: 'Soft Focus',
+    category: 'classic',
+    image: '/assets/styles/soft-focus.jpg',
+    accent: '#F472B6',
+    badge: 'new',
+  },
+  {
+    id: 'luminous-vine',
+    name: 'Luminous Vine',
+    category: 'scenes',
+    image: '/assets/styles/luminous-vine.jpg',
+    accent: '#6EE7FF',
+  },
+  {
+    id: 'metro-line',
+    name: 'Metro Line',
+    category: 'scenes',
+    image: '/assets/styles/metro-line.jpg',
+    accent: '#FF4EB8',
+    badge: 'new',
+  },
+  {
+    id: 'depth-zoom',
+    name: 'Depth Zoom',
+    category: 'kinetic',
+    image: '/assets/styles/depth-zoom.jpg',
+    accent: '#FF7CE0',
+    badge: 'new',
+  },
+  {
+    id: 'poster-grid',
+    name: 'Poster Grid',
+    category: 'kinetic',
+    image: '/assets/styles/poster-grid.jpg',
+    accent: '#EC4899',
+    badge: 'new',
+  },
   {
     id: 'kinetic-drift',
     name: 'Kinetic Drift',
     category: 'kinetic',
     image: '/assets/styles/kinetic-drift.jpg',
-    shortDesc: 'Bold words drift in 3D space on the beat with custom entrances and emphasis.',
     accent: '#A855F7',
   },
   {
@@ -70,7 +122,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Lens Pulse',
     category: 'kinetic',
     image: '/assets/styles/lens-pulse.jpg',
-    shortDesc: 'A kinetic stack of words pulsing and bulging smoothly through an optical lens.',
     accent: '#2DD4BF',
   },
   {
@@ -78,7 +129,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Kinetic Icons',
     category: 'kinetic',
     image: '/assets/styles/kinetic-icons.jpg',
-    shortDesc: 'Kinetic 3D lyrics paired with live word icons and an ambient backdrop glyph.',
     accent: '#FB923C',
   },
   {
@@ -86,7 +136,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Lens Icons',
     category: 'kinetic',
     image: '/assets/styles/lens-icons.jpg',
-    shortDesc: 'Optical lens lyrics with reactive icons orbiting beside each word.',
     accent: '#C084FC',
   },
   {
@@ -94,7 +143,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Code Flow',
     category: 'scenes',
     image: '/assets/styles/code-flow.jpg',
-    shortDesc: 'The song typed live as code in Editor, Terminal, Classic, or Matrix themes.',
     accent: '#60A5FA',
   },
   {
@@ -102,23 +150,13 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Code Flow Icons',
     category: 'scenes',
     image: '/assets/styles/code-flow-icons.jpg',
-    shortDesc: 'Live-typed code lyrics with animated icons popping beside each statement.',
     accent: '#34D399',
-  },
-  {
-    id: 'luminous-vine',
-    name: 'Luminous Vine',
-    category: 'scenes',
-    image: '/assets/styles/luminous-vine.jpg',
-    shortDesc: 'Bioluminescent vines weave across your screen, blooming flowers and fireflies on every word.',
-    accent: '#6EE7FF',
   },
   {
     id: 'web-slinger',
     name: 'Web Slinger',
     category: 'scenes',
     image: '/assets/styles/web-slinger.jpg',
-    shortDesc: 'Every word flies at the screen as a web and splats into place.',
     accent: '#F43F5E',
   },
   {
@@ -126,7 +164,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Constellation',
     category: 'scenes',
     image: '/assets/styles/constellation.jpg',
-    shortDesc: 'Every word arrives with its own star, under a living sky.',
     accent: '#A78BFA',
   },
   {
@@ -134,7 +171,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Pixel Run',
     category: 'scenes',
     image: '/assets/styles/pixel-run.jpg',
-    shortDesc: 'A pixel hero runs, flips and leaps across the words, right on the beat.',
     accent: '#FBBF24',
   },
   {
@@ -142,7 +178,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Text Thread',
     category: 'phone',
     image: '/assets/styles/text-thread.jpg',
-    shortDesc: 'The song as a message thread: each line typed into its own bubble.',
     accent: '#34C759',
   },
   {
@@ -150,7 +185,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Glow',
     category: 'classic',
     image: '/assets/styles/glow.jpg',
-    shortDesc: 'The line written word by word, glowing and kicking as it is sung.',
     accent: '#8B5CF6',
   },
   {
@@ -158,7 +192,6 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Movie Subtitle',
     category: 'classic',
     image: '/assets/styles/movie-subtitle.jpg',
-    shortDesc: 'A plain, still film subtitle: the whole line at once, no motion.',
     accent: '#E4E4E7',
   },
   {
@@ -166,10 +199,11 @@ export const WALLPAPER_MODES: WallpaperModeConfig[] = [
     name: 'Closed Captions',
     category: 'classic',
     image: '/assets/styles/closed-captions.jpg',
-    shortDesc: 'TV captions: crisp text in customizable boxes that roll up smoothly.',
     accent: '#94A3B8',
   },
 ];
+
+export const LYRIC_STYLES = WALLPAPER_MODES;
 
 export const DEMO_TRACKS: Record<MusicSource, TrackData> = {
   spotify: {
@@ -183,15 +217,15 @@ export const DEMO_TRACKS: Record<MusicSource, TrackData> = {
         id: 'sp1',
         startTimeMs: 0,
         endTimeMs: 6000,
-        text: 'Midnight violet pours across the silent glass',
-        words: ['Midnight', 'violet', 'pours', 'across', 'the', 'silent', 'glass'],
+        text: 'Midnight lights fall across the quiet glass',
+        words: ['Midnight', 'lights', 'fall', 'across', 'the', 'quiet', 'glass'],
       },
       {
         id: 'sp2',
         startTimeMs: 6000,
         endTimeMs: 12000,
-        text: 'Every starlights landing right on time tonight',
-        words: ['Every', 'starlight', 'landing', 'right', 'on', 'time', 'tonight'],
+        text: 'Every word landing right on time tonight',
+        words: ['Every', 'word', 'landing', 'right', 'on', 'time', 'tonight'],
       },
       {
         id: 'sp3',
@@ -204,8 +238,8 @@ export const DEMO_TRACKS: Record<MusicSource, TrackData> = {
         id: 'sp4',
         startTimeMs: 18000,
         endTimeMs: 24000,
-        text: 'Just pure rhythm glowing across your display',
-        words: ['Just', 'pure', 'rhythm', 'glowing', 'across', 'your', 'display'],
+        text: 'Pure rhythm glowing across your display',
+        words: ['Pure', 'rhythm', 'glowing', 'across', 'your', 'display'],
       },
     ],
   },
@@ -248,113 +282,50 @@ export const DEMO_TRACKS: Record<MusicSource, TrackData> = {
   },
 };
 
-export const LOCALIZED_HERO_LINES: Record<LangCode, {
-  bubbles: { text: string; mine: boolean }[];
-  stars: { word: string; x: number; y: number; big?: boolean }[];
-  vine: { word: string; x: number; y: number; up: boolean; big?: boolean }[];
-  kinetic: { word: string; pill?: boolean; size: 'lg' | 'xl' | 'md' }[];
-  lens: string[];
-  code: { no: string; kw?: string; text: string; sym?: string }[];
-}> = {
+export const LOCALIZED_HERO_APP_LYRICS: Record<
+  LangCode,
+  {
+    christmasScript: string[];
+    softFocusLines: { words: string[]; next: string }[];
+  }
+> = {
   en: {
-    bubbles: [
-      { text: 'Every clock in the city slows down', mine: false },
-      { text: 'I keep your name like a lucky coin', mine: true },
-      { text: 'Dance with me till the morning sun', mine: false },
-    ],
-    stars: [
-      { word: 'I', x: 25, y: 31 },
-      { word: 'keep', x: 39, y: 22 },
-      { word: 'your', x: 51, y: 33 },
-      { word: 'name', x: 39, y: 47, big: true },
-      { word: 'like', x: 27, y: 67 },
-      { word: 'coin', x: 63, y: 58 },
-    ],
-    vine: [
-      { word: 'keep', x: 12, y: 30, up: true },
-      { word: 'name', x: 88, y: 26, up: false, big: true },
-      { word: 'your', x: 16, y: 88, up: true },
-      { word: 'like', x: 82, y: 90, up: false },
-    ],
-    kinetic: [
-      { word: 'I', size: 'md' },
-      { word: 'keep', size: 'lg' },
-      { word: 'your', size: 'md' },
-      { word: 'name', size: 'lg' },
-      { word: 'like', size: 'xl' },
-    ],
-    lens: ['your', 'name', 'like'],
-    code: [
-      { no: '2', text: 'the.city.slows' },
-      { no: '3', text: 'down;' },
-      { no: '4', kw: 'i', text: '.keep.your' },
-      { no: '5', text: 'name.like' },
+    christmasScript: ['Merry Christmas', 'Silent Winter Glow', 'Right On The Beat'],
+    softFocusLines: [
+      {
+        words: ['Lights', 'fall', 'softly', 'over', 'midnight', 'glass'],
+        next: 'every word landing right on time tonight',
+      },
+      {
+        words: ['Floating', 'cleanly', 'over', 'every', 'window'],
+        next: 'pure rhythm glowing across your display',
+      },
     ],
   },
   ku: {
-    bubbles: [
-      { text: 'سەیری ئاسمانی ئەم شەوە بکە', mine: false },
-      { text: 'هەر ئەستێرەیەک لەگەڵ ڕیتمەکەیە', mine: true },
-      { text: 'بە نەرمی لەسەر شاشەکەم دەدرەوشێتەوە', mine: false },
-      { text: 'ئەم شەوە هەرگیز ناوەستێت', mine: true },
-    ],
-    stars: [
-      { word: 'شەو', x: 18, y: 26 },
-      { word: 'مانگ', x: 32, y: 19 },
-      { word: 'ئەستێرە', x: 74, y: 24, big: true },
-      { word: 'خەون', x: 20, y: 74 },
-      { word: 'ڕووناکی', x: 78, y: 72, big: true },
-      { word: 'هەمیشە', x: 52, y: 82 },
-    ],
-    vine: [
-      { word: 'گوڵ', x: 18, y: 27, up: true },
-      { word: 'نەرم', x: 28, y: 74, up: false },
-      { word: 'ئەمشەو', x: 76, y: 26, up: true, big: true },
-      { word: 'هەمیشە', x: 80, y: 75, up: false },
-    ],
-    kinetic: [
-      { word: 'لەگەڵ', size: 'md' },
-      { word: 'ڕووناکی', pill: true, size: 'xl' },
-      { word: 'ئەمشەو', size: 'lg' },
-    ],
-    lens: ['لەگەڵ', 'ڕووناکی', 'ئەمشەو'],
-    code: [
-      { no: '14', text: '// shawi.asman', sym: '' },
-      { no: '15', kw: 'i', text: '.keep(your.name)', sym: ';' },
-      { no: '16', text: 'every.star => glows', sym: ';' },
+    christmasScript: ['کریسمس پیرۆز', 'ڕووناکی شەوی زستان', 'لەگەڵ هەر ڕیتمێک'],
+    softFocusLines: [
+      {
+        words: ['ڕووناکی', 'بە', 'نەرمی', 'لەسەر', 'شاشەکەت', 'دەدرەوشێتەوە'],
+        next: 'هەر وشەیەک ڕێک لە کاتی خۆیدا',
+      },
+      {
+        words: ['بێ', 'ڕێگری', 'لەسەر', 'هەموو', 'بەرنامەکان'],
+        next: 'مۆسیقاکەت بە زیندوویی ببینە',
+      },
     ],
   },
   ar: {
-    bubbles: [
-      { text: 'انظر إلى سماء هذا المساء', mine: false },
-      { text: 'كل نجمة تنبض مع الإيقاع', mine: true },
-      { text: 'تطفو بنعومة فوق شاشتي', mine: false },
-      { text: 'لا تبطئ اللحن هذه الليلة', mine: true },
-    ],
-    stars: [
-      { word: 'سماء', x: 18, y: 26 },
-      { word: 'قمر', x: 32, y: 19 },
-      { word: 'نجوم', x: 74, y: 24, big: true },
-      { word: 'حلم', x: 20, y: 74 },
-      { word: 'نور', x: 78, y: 72, big: true },
-      { word: 'أبداً', x: 52, y: 82 },
-    ],
-    vine: [
-      { word: 'زهر', x: 18, y: 27, up: true },
-      { word: 'هدوء', x: 28, y: 74, up: false },
-      { word: 'الليلة', x: 76, y: 26, up: true, big: true },
-      { word: 'للأبد', x: 80, y: 75, up: false },
-    ],
-    kinetic: [
-      { word: 'نحو', size: 'md' },
-      { word: 'الضوء', pill: true, size: 'xl' },
-      { word: 'الليلة', size: 'lg' },
-    ],
-    lens: ['نحو', 'الضوء', 'الليلة'],
-    code: [
-      { no: '14', text: '// layl.session', sym: '' },
-      { no: '15', kw: 'i', text: '.keep(your.name)', sym: ';' },
-      { no: '16', text: 'every.star => glows', sym: ';' },
+    christmasScript: ['ميلاد مجيد', 'توهّج ليلة الشتاء', 'على إيقاع اللحن'],
+    softFocusLines: [
+      {
+        words: ['أضواء', 'تطفو', 'بنعومة', 'فوق', 'شاشتك', 'الليلة'],
+        next: 'كل كلمة تصل تماماً على الإيقاع',
+      },
+      {
+        words: ['كلمات', 'حية', 'فوق', 'كل', 'نوافذك'],
+        next: 'مزامنة تلقائية مع Spotify و Apple Music',
+      },
     ],
   },
 };

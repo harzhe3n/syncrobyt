@@ -103,6 +103,28 @@ export interface AdminCodesApiResult {
   activatedAccount?: boolean;
 }
 
+export interface AppUpdateRecord {
+  id: string;
+  version: string;
+  title: string;
+  notes: string;
+  url: string;
+  sha256: string;
+  size: number;
+  channel: string;
+  minVersion: string | null;
+  published: string;
+  notify: boolean;
+}
+
+export interface AdminUpdatesApiResult {
+  ok: boolean;
+  error?: string;
+  latest?: AppUpdateRecord;
+  release?: AppUpdateRecord;
+  history?: AppUpdateRecord[];
+}
+
 export interface RedeemCodeApiResult {
   ok: boolean;
   error?: string;
@@ -604,5 +626,72 @@ export async function disconnectDeviceWithApi(
     return data;
   } catch {
     return { ok: false, error: 'Unable to reach authentication server.' };
+  }
+}
+
+export async function fetchAdminUpdates(adminSecret: string): Promise<AdminUpdatesApiResult> {
+  try {
+    const res = await fetch('/api/admin/updates', {
+      headers: { Authorization: `Bearer ${adminSecret}` },
+      cache: 'no-store',
+    });
+    const data = await parseJsonSafe<AdminUpdatesApiResult>(res);
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error ?? 'Could not load app update notifications.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the admin server.' };
+  }
+}
+
+export async function publishAdminUpdate(
+  input: {
+    version: string;
+    title?: string;
+    notes: string;
+    url?: string;
+    sha256?: string;
+    size?: number;
+    minVersion?: string;
+    notify?: boolean;
+  },
+  adminSecret: string
+): Promise<AdminUpdatesApiResult> {
+  try {
+    const res = await fetch('/api/admin/updates', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminSecret}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonSafe<AdminUpdatesApiResult>(res);
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error ?? 'Could not publish update notification.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the admin server.' };
+  }
+}
+
+export async function deleteAdminUpdate(
+  id: string,
+  adminSecret: string
+): Promise<AdminUpdatesApiResult> {
+  try {
+    const res = await fetch(`/api/admin/updates/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminSecret}` },
+    });
+    const data = await parseJsonSafe<AdminUpdatesApiResult>(res);
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error ?? 'Could not delete update notification.' };
+    }
+    return data;
+  } catch {
+    return { ok: false, error: 'Unable to reach the admin server.' };
   }
 }

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 103 53">
+  <defs>
+    <linearGradient id="vm-silver" x1="0" y1="0" x2="47" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f4f1" />
+      <stop offset=".45" stop-color="#a9a9a6" />
+      <stop offset=".7" stop-color="#d6d6d2" />
+      <stop offset="1" stop-color="#8b8b88" />
+    </linearGradient>
+    <linearGradient id="vm-green" x1="99" y1="0" x2="47" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8fe39e" />
+      <stop offset=".5" stop-color="#4caf5e" />
+      <stop offset="1" stop-color="#2a8a42" />
+    </linearGradient>
+  </defs>
+  <polygon points="0,0 15,0 47.5,32.5 40,40" fill="url(#vm-silver)" />
+  <polygon points="84,0 99,0 50.5,48.5 43,41" fill="url(#vm-green)" />
+</svg>

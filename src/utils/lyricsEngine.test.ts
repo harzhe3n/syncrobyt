@@ -6,6 +6,7 @@ import {
   getWordSweepProgress,
   validateCheckoutForm,
   DEMO_TRACKS,
+  LYRIC_STYLES,
   WALLPAPER_MODES,
   LICENSE_PRICE_DISPLAY,
 } from './lyricsEngine';
@@ -39,15 +40,25 @@ test('getWordSweepProgress interpolates smoothly from 0 to 1 per word', () => {
   assert.equal(getWordSweepProgress(1, 3, 4), 1);
 });
 
-test('WALLPAPER_MODES, pricing, and translations define all 14 real SyncroByt modes, $3 price, and EN/KU/AR', () => {
-  assert.equal(WALLPAPER_MODES.length, 14);
-  assert.ok(WALLPAPER_MODES.some((m) => m.id === 'luminous-vine'));
-  assert.ok(WALLPAPER_MODES.some((m) => m.id === 'kinetic-drift'));
-  assert.ok(WALLPAPER_MODES.some((m) => m.id === 'lens-pulse'));
-  assert.ok(WALLPAPER_MODES.some((m) => m.id === 'code-flow'));
-  assert.ok(WALLPAPER_MODES.some((m) => m.id === 'constellation'));
-  assert.ok(WALLPAPER_MODES.some((m) => m.id === 'text-thread'));
+test('LYRIC_STYLES, pricing, and translations define all 19 real SyncroByt styles, $3 price, and EN/KU/AR', () => {
+  assert.equal(LYRIC_STYLES.length, 19);
+  assert.equal(WALLPAPER_MODES.length, 19);
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'christmas-glow'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'soft-focus'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'metro-line'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'depth-zoom'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'poster-grid'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'luminous-vine'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'kinetic-drift'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'lens-pulse'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'code-flow'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'constellation'));
+  assert.ok(LYRIC_STYLES.some((m) => m.id === 'text-thread'));
   assert.equal(LICENSE_PRICE_DISPLAY, '$3');
+
+  assert.equal(TRANSLATIONS.en.nav.styles, 'Styles');
+  assert.equal('updates' in TRANSLATIONS.en.nav, false);
+  assert.equal(TRANSLATIONS.en.footer.poweredBy, 'Powered by');
 
   const faqItems = TRANSLATIONS.en.faqSection.items;
   assert.equal(faqItems.length, 5);

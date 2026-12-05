@@ -6,7 +6,7 @@ import { useUi } from '../utils/i18n';
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 export const FaqAndClosingSection: React.FC = () => {
-  const { t } = useUi();
+  const { t, christmas } = useUi();
   const [openId, setOpenId] = useState<string | null>(t.faqSection.items[0]?.id ?? null);
 
   const toggleItem = (id: string) => {
@@ -16,40 +16,37 @@ export const FaqAndClosingSection: React.FC = () => {
   return (
     <section
       id="faq"
-      className="bg-[#FAFAFC] dark:bg-black text-zinc-950 dark:text-white mx-auto max-w-[820px] px-4 sm:px-8 py-20 sm:py-28 border-t border-black/10 dark:border-white/10 transition-colors duration-300"
+      className="bg-[#FAFAFC] dark:bg-[#090608] text-zinc-950 dark:text-white mx-auto max-w-[780px] px-4 sm:px-8 py-16 sm:py-22 border-t border-black/10 dark:border-white/10 transition-colors duration-300"
     >
-      <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.05 }}
-        transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
+      <p
+        className={`text-xs font-semibold mb-2 ${
+          christmas ? 'text-[#E11D48] dark:text-[#FF7A90]' : 'text-[#7C3AED] dark:text-[#C084FC]'
+        }`}
       >
-        <p className="text-xs font-semibold text-[#7C3AED] dark:text-[#C084FC] mb-3">
-          {t.faqSection.eyebrow}
-        </p>
-        <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.035em] text-zinc-950 dark:text-white mb-10">
-          {t.faqSection.heading}
-        </h2>
-      </motion.div>
+        {t.faqSection.eyebrow}
+      </p>
+      <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.035em] text-zinc-950 dark:text-white mb-8">
+        {t.faqSection.heading}
+      </h2>
 
       <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
-        {t.faqSection.items.map((item, idx) => {
+        {t.faqSection.items.map((item) => {
           const isOpen = openId === item.id;
           return (
-            <motion.div
-              key={item.id}
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.05 }}
-              transition={{ duration: 0.42, delay: idx * 0.05, ease: EASE_OUT_EXPO }}
-            >
+            <div key={item.id}>
               <button
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => toggleItem(item.id)}
-                className="w-full py-5 flex items-center justify-between gap-4 text-start cursor-pointer group"
+                className="w-full py-4 flex items-center justify-between gap-4 text-start cursor-pointer group"
               >
-                <span className="text-sm sm:text-base font-semibold text-zinc-950 dark:text-white group-hover:text-[#7C3AED] dark:group-hover:text-[#E9D5FF] transition-colors">
+                <span
+                  className={`text-sm sm:text-base font-semibold text-zinc-950 dark:text-white transition-colors ${
+                    christmas
+                      ? 'group-hover:text-[#E11D48] dark:group-hover:text-[#FF7A90]'
+                      : 'group-hover:text-[#7C3AED] dark:group-hover:text-[#E9D5FF]'
+                  }`}
+                >
                   {item.question}
                 </span>
                 <motion.span
@@ -60,8 +57,10 @@ export const FaqAndClosingSection: React.FC = () => {
                   <ChevronDown
                     className={`h-4 w-4 transition-colors ${
                       isOpen
-                        ? 'text-[#7C3AED] dark:text-[#C084FC]'
-                        : 'text-zinc-400 dark:text-white/45 group-hover:text-zinc-900 dark:group-hover:text-white/80'
+                        ? christmas
+                          ? 'text-[#E11D48] dark:text-[#FF7A90]'
+                          : 'text-[#7C3AED] dark:text-[#C084FC]'
+                        : 'text-zinc-400 dark:text-white/45'
                     }`}
                   />
                 </motion.span>
@@ -74,16 +73,16 @@ export const FaqAndClosingSection: React.FC = () => {
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+                    transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
                     className="overflow-hidden"
                   >
-                    <div className="pb-5 pe-8 text-sm text-zinc-600 dark:text-white/60 leading-relaxed">
+                    <div className="pb-4 pe-6 text-sm text-zinc-600 dark:text-white/60 leading-relaxed">
                       {item.answer}
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </motion.div>
+            </div>
           );
         })}
       </div>

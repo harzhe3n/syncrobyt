@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import {
   ActivationCodeRecord,
+  AppUpdateRecord,
   approvePaymentOrder,
   createFreeAccountWithApi,
+  deleteAdminUpdate,
   fetchAdminCodes,
   fetchAdminOrders,
+  fetchAdminUpdates,
   generateAdminCode,
   PaymentOrder,
+  publishAdminUpdate,
   rejectPaymentOrder,
 } from '../utils/accountStore';
 
@@ -46,6 +50,18 @@ export const AdminDashboard: React.FC = () => {
     code: string;
     activatedAccount: boolean;
   } | null>(null);
+  const [updateHistory, setUpdateHistory] = useState<AppUpdateRecord[]>([]);
+  const [updateForm, setUpdateForm] = useState({
+    version: '',
+    title: '',
+    notes: '',
+    url: 'https://syncrobyt.com/api/download/windows',
+    minVersion: '',
+    notify: true,
+  });
+  const [isPublishingUpdate, setIsPublishingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateSuccess, setUpdateSuccess] = useState<string | null>(null);
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
 
   const handleCopy = (val: string) => {
@@ -59,9 +75,10 @@ export const AdminDashboard: React.FC = () => {
   const loadOrders = async (secret: string) => {
     setIsLoading(true);
     setError(null);
-    const [ordersResult, codesResult] = await Promise.all([
+    const [ordersResult, codesResult, updatesResult] = await Promise.all([
       fetchAdminOrders(secret),
       fetchAdminCodes(secret),
+      fetchAdminUpdates(secret),
     ]);
     setIsLoading(false);
     if (!ordersResult.ok || !ordersResult.orders) {
@@ -72,8 +89,55 @@ export const AdminDashboard: React.FC = () => {
     if (codesResult.ok && codesResult.codes) {
       setActivationCodes(codesResult.codes);
     }
+    if (updatesResult.ok && updatesResult.history) {
+      setUpdateHistory(updatesResult.history);
+    }
     setAdminSecret(secret);
     return true;
+  };
+
+  const handlePublishUpdate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isPublishingUpdate) return;
+    setIsPublishingUpdate(true);
+    setUpdateError(null);
+    setUpdateSuccess(null);
+    const result = await publishAdminUpdate(
+      {
+        version: updateForm.version.trim(),
+        title: updateForm.title.trim() || undefined,
+        notes: updateForm.notes.trim(),
+        url: updateForm.url.trim() || undefined,
+        minVersion: updateForm.minVersion.trim() || undefined,
+        notify: updateForm.notify,
+      },
+      adminSecret
+    );
+    setIsPublishingUpdate(false);
+    if (!result.ok || !result.release) {
+      setUpdateError(result.error ?? 'Could not publish update notification.');
+      return;
+    }
+    setUpdateHistory(result.history ?? []);
+    setUpdateSuccess(
+      `Published v${result.release.version}. SyncroByt desktop apps will notify users automatically.`
+    );
+    setUpdateForm((prev) => ({
+      ...prev,
+      version: '',
+      title: '',
+      notes: '',
+      minVersion: '',
+    }));
+  };
+
+  const handleDeleteUpdate = async (id: string) => {
+    const result = await deleteAdminUpdate(id, adminSecret);
+    if (!result.ok) {
+      setUpdateError(result.error ?? 'Could not remove release entry.');
+      return;
+    }
+    setUpdateHistory(result.history ?? []);
   };
 
   const handleGenerateCode = async (event: React.FormEvent) => {
@@ -225,6 +289,9 @@ export const AdminDashboard: React.FC = () => {
                   setSecretInput('');
                   setOrders([]);
                   setActivationCodes([]);
+                  setUpdateHistory([]);
+                  setUpdateError(null);
+                  setUpdateSuccess(null);
                   setCodeForm({ email: '', note: '' });
                   setCodeError(null);
                   setLastGeneratedCode(null);
@@ -248,6 +315,154 @@ export const AdminDashboard: React.FC = () => {
 
         {adminSecret && (
           <div className="space-y-8">
+            <section className="rounded-2xl border border-rose-400/25 bg-rose-500/[0.05] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-semibold">App Update Notifications</h2>
+                  <p className="mt-1 text-sm text-white/55">
+                    Push a new version notification directly to all installed SyncroByt desktop apps.
+                  </p>
+                </div>
+                {updateHistory[0] && (
+                  <span className="rounded-full border border-rose-300/30 bg-rose-500/15 px-3 py-1 font-mono text-xs text-rose-200">
+                    Live: v{updateHistory[0].version}
+                  </span>
+                )}
+              </div>
+
+              <form onSubmit={handlePublishUpdate} className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="text-xs text-white/65">
+                  New version
+                  <input
+                    type="text"
+                    required
+                    value={updateForm.version}
+                    onChange={(event) =>
+                      setUpdateForm({ ...updateForm, version: event.target.value })
+                    }
+                    placeholder="e.g. 2.1.0"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-rose-400"
+                  />
+                </label>
+                <label className="text-xs text-white/65">
+                  Notification title (optional)
+                  <input
+                    type="text"
+                    value={updateForm.title}
+                    onChange={(event) =>
+                      setUpdateForm({ ...updateForm, title: event.target.value })
+                    }
+                    placeholder="e.g. Christmas Update — 5 New Styles"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-rose-400"
+                  />
+                </label>
+                <label className="text-xs text-white/65 sm:col-span-2">
+                  Release notes / notification message
+                  <textarea
+                    required
+                    rows={2}
+                    value={updateForm.notes}
+                    onChange={(event) =>
+                      setUpdateForm({ ...updateForm, notes: event.target.value })
+                    }
+                    placeholder="What's new in this update..."
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-rose-400"
+                  />
+                </label>
+                <label className="text-xs text-white/65">
+                  Installer URL
+                  <input
+                    type="url"
+                    value={updateForm.url}
+                    onChange={(event) =>
+                      setUpdateForm({ ...updateForm, url: event.target.value })
+                    }
+                    placeholder="https://syncrobyt.com/api/download/windows"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-rose-400"
+                  />
+                </label>
+                <label className="text-xs text-white/65">
+                  Minimum required version (optional)
+                  <input
+                    type="text"
+                    value={updateForm.minVersion}
+                    onChange={(event) =>
+                      setUpdateForm({ ...updateForm, minVersion: event.target.value })
+                    }
+                    placeholder="Leave blank if optional"
+                    className="mt-1.5 w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 font-mono text-sm text-white outline-none focus:border-rose-400"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs text-white/75 sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={updateForm.notify}
+                    onChange={(event) =>
+                      setUpdateForm({ ...updateForm, notify: event.target.checked })
+                    }
+                    className="h-4 w-4 accent-rose-500"
+                  />
+                  Notify desktop app users immediately
+                </label>
+                <button
+                  type="submit"
+                  disabled={isPublishingUpdate}
+                  className="rounded-full bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-rose-400 disabled:opacity-60 sm:col-span-2 sm:justify-self-start cursor-pointer"
+                >
+                  {isPublishingUpdate ? 'Publishing…' : 'Publish Update Notification'}
+                </button>
+              </form>
+
+              {updateError && (
+                <p role="alert" className="mt-3 text-sm text-rose-300">
+                  {updateError}
+                </p>
+              )}
+              {updateSuccess && (
+                <p role="status" className="mt-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-200">
+                  {updateSuccess}
+                </p>
+              )}
+
+              {updateHistory.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-white/45">
+                    Published releases ({updateHistory.length})
+                  </p>
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                    {updateHistory.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-rose-200">v{item.version}</span>
+                            <span className="font-semibold text-white">{item.title}</span>
+                            {idx === 0 && (
+                              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-white/55 truncate">{item.notes}</p>
+                        </div>
+                        {updateHistory.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteUpdate(item.id)}
+                            className="rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] text-white/70 hover:text-rose-300 hover:border-rose-300/40 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+
             <section className="rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.04] p-5">
               <h2 className="text-lg font-semibold">Generate activation code</h2>
               <p className="mt-1 text-sm text-white/55">

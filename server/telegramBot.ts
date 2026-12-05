@@ -39,6 +39,11 @@ export interface TelegramBotDeps {
     email: string,
     note: string
   ) => { ok: true; code: string; phone?: string } | { ok: false; error: string };
+  publishAppUpdate?: (input: {
+    version: string;
+    title?: string;
+    notes: string;
+  }) => { ok: true; version: string; title: string } | { ok: false; error: string };
   fetchImpl?: typeof fetch;
 }
 
@@ -150,7 +155,7 @@ export async function handleTelegramUpdate(
   update: TelegramUpdate,
   deps: TelegramBotDeps
 ): Promise<void> {
-  const { config, orders, activationCodes, approveOrder, activateEmailDirect } = deps;
+  const { config, orders, activationCodes, approveOrder, activateEmailDirect, publishAppUpdate } = deps;
   const fetchImpl = deps.fetchImpl ?? fetch;
   if (!config.configured) return;
 
@@ -292,6 +297,7 @@ export async function handleTelegramUpdate(
             '/pending — list pending payment orders',
             '/code — generate a standalone activation code',
             '/code user@email.com — activate an account directly',
+            '/notify 2.1.0 | Release notes — push update notification to all apps',
           ].join('\n'),
         },
         fetchImpl
@@ -356,6 +362,39 @@ export async function handleTelegramUpdate(
         {
           chat_id: chatId,
           text: `Generated Activation Code:\n${generated.code}`,
+        },
+        fetchImpl
+      );
+      return;
+    }
+
+    if ((command === '/notify' || command === '/update') && publishAppUpdate) {
+      const payload = text.slice(firstToken.length).trim();
+      const parts = payload.split('|').map((s) => s.trim()).filter(Boolean);
+      if (parts.length < 2) {
+        await callTelegramApi(
+          config.botToken,
+          'sendMessage',
+          {
+            chat_id: chatId,
+            text: 'Usage:\n/notify 2.1.0 | Christmas theme & 5 new styles\n(or /notify 2.1.0 | Custom Title | Release notes)',
+          },
+          fetchImpl
+        );
+        return;
+      }
+      const [version, second, third] = parts;
+      const title = third ? second : undefined;
+      const notes = third ? third : second;
+      const res = publishAppUpdate({ version, title, notes });
+      await callTelegramApi(
+        config.botToken,
+        'sendMessage',
+        {
+          chat_id: chatId,
+          text: res.ok
+            ? `App update notification published!\nVersion: v${res.version}\nTitle: ${res.title}\nAll desktop apps will notify users automatically.`
+            : `Failed to publish update: ${res.error}`,
         },
         fetchImpl
       );
