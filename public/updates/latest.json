@@ -1,6 +1,6 @@
 {
-    "version": "2.1.0",
-    "title": "SyncroByt v2.1.0 — Christmas Edition",
+    "version": "2.0.1",
+    "title": "SyncroByt v2.0.1 — Christmas Edition",
     "published": "2026-12-05T17:40:00Z",
     "channel": "stable",
     "notes": "Native Rust GPU engine, Christmas theme, and 5 new styles: Christmas Glow, Soft Focus, Metro Line, Depth Zoom, and Poster Grid.",
