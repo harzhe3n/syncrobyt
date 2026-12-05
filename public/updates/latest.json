@@ -1,11 +1,11 @@
 {
-    "version": "2.0.1",
-    "title": "SyncroByt v2.0.1 — Christmas Edition",
-    "published": "2026-12-05T17:40:00Z",
+    "version": "2.1.1",
+    "title": "SyncroByt v2.1.1 — Christmas Edition",
+    "published": "2026-12-05T17:58:00Z",
     "channel": "stable",
-    "notes": "Native Rust GPU engine, Christmas theme, and 5 new styles: Christmas Glow, Soft Focus, Metro Line, Depth Zoom, and Poster Grid.",
-    "url": "https://github.com/harzhe3n/syncrobyt/releases/download/v2.1.0/SyncroBytSetup.exe",
-    "sha256": "263E2F0882EB2259AE72C4CFB2FC3C51645FA93034737842638730E7249AB670",
-    "size": 21257728,
+    "notes": "Native Rust GPU engine, Christmas theme, 5 new styles, Windows tray update notifications, and auto-updater fix.",
+    "url": "https://github.com/harzhe3n/syncrobyt/releases/download/v2.1.1/SyncroBytSetup.exe",
+    "sha256": "A823F5FBED4502F13A0297F5761E9DB3BC78FB139C359F4ED4BB748EAA7398C1",
+    "size": 21212160,
     "notify": true
 }
